@@ -1,6 +1,7 @@
-import { SEED_KAS_DATA } from './seedData';
+import { DEFAULT_GALLERY_PHOTO_URL, DEFAULT_WATERMARK_PHOTO_URL, SEED_KAS_DATA } from './seedData';
 import { KasData, Student } from '../types/kas';
-import { resolveTargetKasAmount } from '../utils/kasLogic';
+import { resolveTargetKasAmount, resolveWeeklyTargetKasAmount } from '../utils/kasLogic';
+import { isSafeImageDataOrUrl } from '../utils/securityLogLogic';
 
 const STORAGE_KEY = 'kaskelas_data_v2';
 const LEGACY_STORAGE_KEY = 'kaskelas_data_v1';
@@ -47,7 +48,31 @@ function migrateLegacyStudent(rawStudent: Record<string, unknown>, weeklyFee: nu
 }
 
 /**
- * LocalStorage implementation of KasRepository.
+ * Strip PIN credentials and sensitive security audit evidence (Face ID photos, GPS, emails)
+ * before storing an offline public cache in browser localStorage.
+ */
+function buildSafePublicCacheSnapshot(data: KasData): KasData {
+  return {
+    ...data,
+    settings: {
+      ...data.settings,
+      adminPin: '',
+      adminPinHash: undefined,
+      developPin: undefined,
+      developPinHash: undefined,
+    },
+    securityLogs: [],
+  };
+}
+
+function pickSafeMediaUrl(candidate: string | undefined, fallback: string): string {
+  const clean = (candidate || '').trim();
+  if (!clean) return fallback;
+  return isSafeImageDataOrUrl(clean) ? clean : fallback;
+}
+
+/**
+ * LocalStorage implementation of KasRepository (public ledger & display cache only).
  */
 export const localKasRepository: KasRepository = {
   load(): KasData {
@@ -56,7 +81,8 @@ export const localKasRepository: KasRepository = {
         window.localStorage.getItem(STORAGE_KEY) ||
         window.localStorage.getItem(LEGACY_STORAGE_KEY);
       if (!raw) {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_KAS_DATA));
+        const initialPublic = buildSafePublicCacheSnapshot(SEED_KAS_DATA);
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initialPublic));
         return structuredClone(SEED_KAS_DATA);
       }
       const parsed = JSON.parse(raw) as Partial<KasData>;
@@ -84,21 +110,26 @@ export const localKasRepository: KasRepository = {
           ? rawGallery
           : rawWatermark && rawWatermark !== legacyDefaultPath && rawWatermark !== SEED_KAS_DATA.settings.watermarkPhotoUrl && needsDualPhotoMigration
             ? rawWatermark
-            : SEED_KAS_DATA.settings.galleryPhotoUrl;
+            : DEFAULT_GALLERY_PHOTO_URL;
 
       const normalizedWatermark = needsDualPhotoMigration
-        ? SEED_KAS_DATA.settings.watermarkPhotoUrl
+        ? DEFAULT_WATERMARK_PHOTO_URL
         : rawWatermark && rawWatermark !== legacyDefaultPath
           ? rawWatermark
-          : SEED_KAS_DATA.settings.watermarkPhotoUrl;
+          : DEFAULT_WATERMARK_PHOTO_URL;
 
       const resolvedTarget = resolveTargetKasAmount(parsed.settings);
+      const resolvedWeeklyTarget = resolveWeeklyTargetKasAmount(parsed.settings);
       const mergedSettings = {
         ...SEED_KAS_DATA.settings,
         ...parsed.settings,
+        adminPin: parsed.settings.adminPin || SEED_KAS_DATA.settings.adminPin,
         targetAmount: resolvedTarget,
-        galleryPhotoUrl: normalizedGallery,
-        watermarkPhotoUrl: normalizedWatermark,
+        weeklyTargetAmount: resolvedWeeklyTarget,
+        schoolLogoUrl: pickSafeMediaUrl(parsed.settings.schoolLogoUrl, ''),
+        departmentLogoUrl: pickSafeMediaUrl(parsed.settings.departmentLogoUrl, ''),
+        galleryPhotoUrl: pickSafeMediaUrl(normalizedGallery, DEFAULT_GALLERY_PHOTO_URL),
+        watermarkPhotoUrl: pickSafeMediaUrl(normalizedWatermark, DEFAULT_WATERMARK_PHOTO_URL),
         watermarkOpacity: needsDualPhotoMigration
           ? SEED_KAS_DATA.settings.watermarkOpacity
           : (parsed.settings.watermarkOpacity ?? SEED_KAS_DATA.settings.watermarkOpacity),
@@ -112,6 +143,7 @@ export const localKasRepository: KasRepository = {
         settings: mergedSettings,
         students: migratedStudents,
         transactions: parsed.transactions,
+        securityLogs: [],
         updatedAt: parsed.updatedAt || new Date().toISOString(),
       };
       return normalized;
@@ -122,7 +154,8 @@ export const localKasRepository: KasRepository = {
 
   save(data: KasData): void {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      const safeSnapshot = buildSafePublicCacheSnapshot(data);
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(safeSnapshot));
     } catch {
       // Ignore storage quota errors gracefully
     }

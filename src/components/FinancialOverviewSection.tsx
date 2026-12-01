@@ -1,21 +1,24 @@
 import { motion } from 'motion/react';
 import { DashboardSummary, Transaction } from '../types/kas';
-import { formatRupiah } from '../utils/kasLogic';
+import { WeekRange, formatRupiah, getWeekContextBadge } from '../utils/kasLogic';
 import { BalanceGrowthChart } from './BalanceGrowthChart';
 import { WordRevealTitle } from './WordRevealTitle';
 
 interface FinancialOverviewSectionProps {
   summary: DashboardSummary;
   transactions: Transaction[];
+  weekRange?: WeekRange;
   hasWatermark?: boolean;
 }
 
 export function FinancialOverviewSection({
   summary,
   transactions,
+  weekRange,
   hasWatermark = false,
 }: FinancialOverviewSectionProps) {
   const unpaidCount = summary.totalStudentsCount - summary.paidStudentsCount;
+  const weekBadge = weekRange ? getWeekContextBadge(weekRange.weekOffset) : 'Minggu Ini';
 
   const cardSurfaceClass = hasWatermark
     ? 'border-slate-200/90 bg-white/90 shadow-[0_1px_3px_rgba(15,23,42,0.04)]'
@@ -109,9 +112,9 @@ export function FinancialOverviewSection({
 
         {/* Payment Completion Summary Footer */}
         <div className={`border-t px-5 py-3.5 ${footerClass}`}>
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-slate-600">
-              Status Pelunasan:{' '}
+              Pelunasan {weekBadge}:{' '}
               <strong data-testid="kpi-paid-ratio" className="font-mono-tabular font-bold text-slate-900">
                 {summary.paidStudentsCount}/{summary.totalStudentsCount} Lunas
               </strong>
@@ -120,6 +123,11 @@ export function FinancialOverviewSection({
               {summary.paidPercentage}%
             </span>
           </div>
+          {weekRange && (
+            <p className="mt-0.5 text-[11px] font-mono-tabular text-slate-400">
+              Periode: {weekRange.label}
+            </p>
+          )}
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-emerald-100">
             <div
               className="h-full rounded-full bg-emerald-600 transition-all duration-300"
@@ -128,10 +136,20 @@ export function FinancialOverviewSection({
           </div>
           <p className="mt-1.5 text-[11px] font-medium text-slate-500">
             {unpaidCount === 0
-              ? 'Semua siswa sudah lunas'
-              : `${unpaidCount} siswa masih ada tunggakan (Total piutang: ${formatRupiah(
-                  summary.totalReceivables
+              ? `Semua siswa sudah lunas untuk ${weekBadge.toLowerCase()}`
+              : `${unpaidCount} siswa belum lunas ${weekBadge.toLowerCase()} (Tagihan minggu: ${formatRupiah(
+                  summary.weeklyReceivables
                 )})`}
+          </p>
+          <p className="mt-1 text-[11px] font-medium text-slate-500">
+            Target Keseluruhan:{' '}
+            <strong className="font-mono-tabular text-slate-700">
+              {summary.targetReachedStudentsCount}/{summary.totalStudentsCount}
+            </strong>{' '}
+            capai target · Sisa piutang target:{' '}
+            <strong className="font-mono-tabular text-slate-700">
+              {formatRupiah(summary.totalReceivables)}
+            </strong>
           </p>
         </div>
       </motion.div>

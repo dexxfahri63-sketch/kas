@@ -50,6 +50,7 @@ export const SEED_KAS_DATA: KasData = {
     developerName: 'Fahri Alzibbran',
     developerInstagram: 'fahrialzibbran',
     targetAmount: 50000,
+    weeklyTargetAmount: 5000,
     announcement:
       'Pembayaran kas rutin dikumpulkan setiap hari Senin dan Kamis. Setiap setoran maupun pengeluaran kelas dicatat langsung dan tersinkron otomatis ke database.',
     autoSyncTransaction: true,
@@ -68,5 +69,6 @@ export const SEED_KAS_DATA: KasData = {
     payments: [],
   })),
   transactions: [],
+  securityLogs: [],
   updatedAt: '2026-12-01T14:30:00.000Z',
 };

@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
@@ -10,10 +10,12 @@ import {
 } from 'lucide-react';
 import { Transaction, TransactionType } from '../../types/kas';
 import {
+  MAX_SAFE_KAS_AMOUNT,
   filterTransactions,
   formatDateId,
   formatRupiah,
   getTodayIsoDate,
+  isValidIsoDateString,
 } from '../../utils/kasLogic';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { TransactionFormModal } from './TransactionFormModal';
@@ -72,6 +74,15 @@ export function AdminExpensesTab({
 
   const [editingExpense, setEditingExpense] = useState<Transaction | null>(null);
   const [deletingExpense, setDeletingExpense] = useState<Transaction | null>(null);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) {
+        clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
 
   const expenses = useMemo(
     () => filterTransactions(transactions, 'expense'),
@@ -79,7 +90,10 @@ export function AdminExpensesTab({
   );
 
   const parsedAmount = Number(amount);
-  const validDraftAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? Math.round(parsedAmount) : 0;
+  const validDraftAmount =
+    Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= MAX_SAFE_KAS_AMOUNT
+      ? Math.round(parsedAmount)
+      : 0;
   const projectedBalance = currentBalance - validDraftAmount;
 
   const handleSubmit = (e: FormEvent) => {
@@ -87,16 +101,16 @@ export function AdminExpensesTab({
     setError('');
     setSavedNotice(null);
 
-    if (!date) {
-      setError('Tanggal pengeluaran wajib diisi.');
+    if (!isValidIsoDateString(date)) {
+      setError('Tanggal pengeluaran tidak valid.');
       return;
     }
-    if (!description.trim() || description.trim().length < 3) {
-      setError('Keterangan pembelian minimal 3 karakter (misal: Beli spidol & tisu).');
+    if (!description.trim() || description.trim().length < 3 || description.trim().length > 200) {
+      setError('Keterangan pembelian harus 3–200 karakter (misal: Beli spidol & tisu).');
       return;
     }
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setError('Nominal pengeluaran harus lebih dari Rp 0.');
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > MAX_SAFE_KAS_AMOUNT) {
+      setError('Nominal pengeluaran harus antara Rp 1 hingga Rp 1.000.000.000.');
       return;
     }
 
@@ -116,7 +130,8 @@ export function AdminExpensesTab({
     setSavedNotice(
       `Pengeluaran "${cleanDesc}" sebesar ${formatRupiah(cleanAmount)} dicatat. Saldo kas berkurang otomatis.`
     );
-    setTimeout(() => setSavedNotice(null), 4000);
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = setTimeout(() => setSavedNotice(null), 4000);
   };
 
   return (

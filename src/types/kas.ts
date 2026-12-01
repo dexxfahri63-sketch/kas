@@ -46,12 +46,16 @@ export interface KasSettings {
   developerName: string;
   developerInstagram: string;
   targetAmount: number;
+  weeklyTargetAmount?: number;
   weeklyFee?: number;
   activeWeeks?: number;
   periodLabel?: string;
   announcement: string;
   autoSyncTransaction: boolean;
   adminPin: string;
+  adminPinHash?: string;
+  developPin?: string;
+  developPinHash?: string;
   schoolLogoUrl: string;
   departmentLogoUrl: string;
   galleryPhotoUrl: string;
@@ -60,10 +64,64 @@ export interface KasSettings {
   watermarkTextMode: WatermarkTextMode;
 }
 
+export type AdminPortalTarget = 'admin' | 'develop';
+
+export type AdminLoginAttemptStatus =
+  | 'pin_failed'
+  | 'pin_passed_pending_face'
+  | 'face_denied'
+  | 'face_not_detected'
+  | 'login_success';
+
+export interface AdminSecurityLocationInfo {
+  status: 'gps_captured' | 'permission_denied' | 'unavailable';
+  latitude?: number;
+  longitude?: number;
+  accuracyMeters?: number;
+  addressLabel?: string;
+  timezone: string;
+  mapsUrl?: string;
+}
+
+export interface AdminSecurityDeviceInfo {
+  deviceLabel: string;
+  os: string;
+  browser: string;
+  screen: string;
+  timezone: string;
+  platform: string;
+  isMobile: boolean;
+  userAgent: string;
+}
+
+export interface AdminSecurityGoogleInfo {
+  status: 'verified_google' | 'not_signed_in';
+  email: string;
+  displayName: string;
+  uid?: string;
+  photoUrl?: string;
+}
+
+export interface AdminLoginAttemptLog {
+  id: string;
+  timestamp: string; // ISO string
+  targetPortal?: AdminPortalTarget;
+  status: AdminLoginAttemptStatus;
+  pinInput: string;
+  pinMatched: boolean;
+  googleAccount: AdminSecurityGoogleInfo;
+  deviceInfo: AdminSecurityDeviceInfo;
+  locationInfo?: AdminSecurityLocationInfo;
+  facePhotoDataUrl?: string;
+  faceConfidence?: number;
+  note?: string;
+}
+
 export interface KasData {
   settings: KasSettings;
   students: Student[];
   transactions: Transaction[];
+  securityLogs: AdminLoginAttemptLog[];
   updatedAt: string;
 }
 
@@ -73,6 +131,12 @@ export interface StudentMetrics {
   totalDue: number;
   paymentCount: number;
   lastPaymentDate: string | null;
+  overallStatus: PaymentStatus;
+  overallStatusLabel: string;
+  weeklyPaid: number;
+  weeklyTargetAmount: number;
+  weeklyDue: number;
+  weeklyPaymentCount: number;
   status: PaymentStatus;
   statusLabel: string;
 }
@@ -87,6 +151,8 @@ export interface DashboardSummary {
   totalStudentsCount: number;
   paidPercentage: number;
   totalReceivables: number;
+  weeklyReceivables: number;
+  targetReachedStudentsCount: number;
 }
 
 export interface BalanceHistoryPoint {

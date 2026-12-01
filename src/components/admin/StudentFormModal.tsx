@@ -36,6 +36,17 @@ export function StudentFormModal({
     }
   }, [isOpen, editingStudent, suggestedNextAbsen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: FormEvent) => {
@@ -47,8 +58,8 @@ export function StudentFormModal({
       setError('Nomor absen harus berupa angka bulat positif (1–999).');
       return;
     }
-    if (trimmedName.length < 2) {
-      setError('Nama siswa minimal 2 karakter.');
+    if (trimmedName.length < 2 || trimmedName.length > 100) {
+      setError('Nama siswa harus 2–100 karakter.');
       return;
     }
 
@@ -68,9 +79,13 @@ export function StudentFormModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="student-modal-title"
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900"
+      >
         <div className="flex items-center justify-between gap-3">
           <h3
             id="student-modal-title"

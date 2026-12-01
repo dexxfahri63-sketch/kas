@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Image as ImageIcon, Maximize2, Megaphone, Printer } from 'lucide-react';
 import { motion } from 'motion/react';
 import { KasSettings } from '../types/kas';
-import { formatRupiah, resolveTargetKasAmount } from '../utils/kasLogic';
+import {
+  formatRupiah,
+  resolveTargetKasAmount,
+  resolveWeeklyTargetKasAmount,
+} from '../utils/kasLogic';
+import { isSafeImageDataOrUrl } from '../utils/securityLogLogic';
 import { WordRevealTitle } from './WordRevealTitle';
 
 interface HeroHeaderProps {
@@ -24,7 +29,13 @@ export function HeroHeader({
 }: HeroHeaderProps) {
   const [galleryImgFailed, setGalleryImgFailed] = useState(false);
   const targetTotal = resolveTargetKasAmount(settings);
-  const galleryPhotoUrl = settings.galleryPhotoUrl?.trim() || '';
+  const weeklyTarget = resolveWeeklyTargetKasAmount(settings);
+  const rawGalleryUrl = settings.galleryPhotoUrl?.trim() || '';
+  const galleryPhotoUrl = isSafeImageDataOrUrl(rawGalleryUrl) ? rawGalleryUrl : '';
+
+  useEffect(() => {
+    setGalleryImgFailed(false);
+  }, [galleryPhotoUrl]);
 
   const headerWrapperClass = hasWatermark
     ? 'rounded-2xl border border-slate-200/90 bg-white/90 p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-6'
@@ -63,7 +74,7 @@ export function HeroHeader({
             className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl text-balance"
           />
 
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
+          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-slate-600">
             <span className="whitespace-nowrap">
               Target uang kas per siswa:{' '}
               <strong
@@ -73,6 +84,22 @@ export function HeroHeader({
                 {formatRupiah(targetTotal)}
               </strong>
             </span>
+            {weeklyTarget > 0 && (
+              <>
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+                <span className="whitespace-nowrap">
+                  Wajib mingguan:{' '}
+                  <strong
+                    data-testid="hero-weekly-target-amount"
+                    className="font-semibold text-slate-900 font-mono-tabular"
+                  >
+                    {formatRupiah(weeklyTarget)}/minggu
+                  </strong>
+                </span>
+              </>
+            )}
           </p>
         </div>
 

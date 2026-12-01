@@ -1,9 +1,15 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Image as ImageIcon, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
 import { DEFAULT_GALLERY_PHOTO_URL, DEFAULT_WATERMARK_PHOTO_URL } from '../../data/seedData';
 import { KasSettings } from '../../types/kas';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
-import { formatRupiah, resolveTargetKasAmount } from '../../utils/kasLogic';
+import {
+  MAX_SAFE_KAS_AMOUNT,
+  formatRupiah,
+  resolveTargetKasAmount,
+  resolveWeeklyTargetKasAmount,
+} from '../../utils/kasLogic';
+import { hashPinSecret, isHashedPin, isSafeImageDataOrUrl } from '../../utils/securityLogLogic';
 import { DepartmentLogo, SchoolLogo } from '../BrandLogos';
 import { ConfirmDialog } from '../ConfirmDialog';
 
@@ -29,6 +35,9 @@ export function AdminSettingsTab({
   const [targetAmount, setTargetAmount] = useState(
     String(resolveTargetKasAmount(settings))
   );
+  const [weeklyTargetAmount, setWeeklyTargetAmount] = useState(
+    String(resolveWeeklyTargetKasAmount(settings))
+  );
   const [announcement, setAnnouncement] = useState(settings.announcement);
   const [autoSyncTransaction, setAutoSyncTransaction] = useState(settings.autoSyncTransaction);
 
@@ -40,10 +49,22 @@ export function AdminSettingsTab({
 
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
+  const [newDevelopPin, setNewDevelopPin] = useState('');
+  const [confirmDevelopPin, setConfirmDevelopPin] = useState('');
   const [error, setError] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) {
+        clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setClassName(settings.className);
@@ -54,6 +75,7 @@ export function AdminSettingsTab({
     setDeveloperName(settings.developerName);
     setDeveloperInstagram(settings.developerInstagram);
     setTargetAmount(String(resolveTargetKasAmount(settings)));
+    setWeeklyTargetAmount(String(resolveWeeklyTargetKasAmount(settings)));
     setAnnouncement(settings.announcement);
     setAutoSyncTransaction(settings.autoSyncTransaction);
     setSchoolLogoUrl(settings.schoolLogoUrl);
@@ -80,59 +102,120 @@ export function AdminSettingsTab({
     e.target.value = '';
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     setSavedNotice(false);
 
     const parsedTarget = Number(targetAmount);
+    const parsedWeeklyTarget = Number(weeklyTargetAmount);
 
     if (!className.trim()) {
       setError('Nama kelas wajib diisi.');
       return;
     }
-    if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
-      setError('Target uang kas per siswa harus lebih dari Rp 0.');
+    if (!Number.isFinite(parsedTarget) || parsedTarget <= 0 || parsedTarget > MAX_SAFE_KAS_AMOUNT) {
+      setError('Target uang kas per siswa harus antara Rp 1 hingga Rp 1.000.000.000.');
+      return;
+    }
+    if (
+      !Number.isFinite(parsedWeeklyTarget) ||
+      parsedWeeklyTarget < 0 ||
+      parsedWeeklyTarget > MAX_SAFE_KAS_AMOUNT
+    ) {
+      setError('Target setoran mingguan harus antara Rp 0 hingga Rp 1.000.000.000.');
       return;
     }
 
-    let finalPin = settings.adminPin;
+    const cleanSchoolLogo = schoolLogoUrl.trim();
+    const cleanDeptLogo = departmentLogoUrl.trim();
+    const cleanGalleryPhoto = galleryPhotoUrl.trim();
+    const cleanWatermarkPhoto = watermarkPhotoUrl.trim();
+
+    if (cleanSchoolLogo && !isSafeImageDataOrUrl(cleanSchoolLogo)) {
+      setError('URL Logo Sekolah tidak valid. Gunakan https://... atau unggah PNG/JPG/WebP.');
+      return;
+    }
+    if (cleanDeptLogo && !isSafeImageDataOrUrl(cleanDeptLogo)) {
+      setError('URL Logo Jurusan tidak valid. Gunakan https://... atau unggah PNG/JPG/WebP.');
+      return;
+    }
+    if (cleanGalleryPhoto && !isSafeImageDataOrUrl(cleanGalleryPhoto)) {
+      setError('URL Foto Galeri tidak valid. Gunakan https://... atau unggah PNG/JPG/WebP.');
+      return;
+    }
+    if (cleanWatermarkPhoto && !isSafeImageDataOrUrl(cleanWatermarkPhoto)) {
+      setError('URL Foto Watermark tidak valid. Gunakan https://... atau unggah PNG/JPG/WebP.');
+      return;
+    }
+
+    let nextAdminPinHash = isHashedPin(settings.adminPinHash) ? settings.adminPinHash : undefined;
     if (newPin.trim().length > 0 || confirmPin.trim().length > 0) {
-      if (newPin.trim().length < 4) {
-        setError('PIN baru minimal 4 karakter.');
+      if (newPin.trim().length < 4 || newPin.trim().length > 64) {
+        setError('PIN Admin baru harus 4–64 karakter.');
         return;
       }
       if (newPin.trim() !== confirmPin.trim()) {
-        setError('Konfirmasi PIN baru tidak cocok.');
+        setError('Konfirmasi PIN Admin baru tidak cocok.');
         return;
       }
-      finalPin = newPin.trim();
+      nextAdminPinHash = await hashPinSecret(newPin.trim());
+    } else if (!nextAdminPinHash) {
+      nextAdminPinHash = await hashPinSecret(settings.adminPin || '123456');
     }
 
-    onSaveSettings({
-      className: className.trim(),
-      departmentName: departmentName.trim() || 'Jurusan',
-      schoolName: schoolName.trim() || 'Sekolah',
-      academicYear: academicYear.trim() || '2026/2027',
-      treasurerName: treasurerName.trim() || 'Bendahara Kelas',
-      developerName: developerName.trim() || 'Fahri Alzibbran',
-      developerInstagram: developerInstagram.trim() || 'fahrialzibbran',
-      targetAmount: Math.round(parsedTarget),
-      announcement: announcement.trim(),
-      autoSyncTransaction,
-      adminPin: finalPin,
-      schoolLogoUrl: schoolLogoUrl.trim(),
-      departmentLogoUrl: departmentLogoUrl.trim(),
-      galleryPhotoUrl: galleryPhotoUrl.trim() || DEFAULT_GALLERY_PHOTO_URL,
-      watermarkPhotoUrl: watermarkPhotoUrl.trim() || DEFAULT_WATERMARK_PHOTO_URL,
-      watermarkOpacity: Math.min(100, Math.max(0, watermarkOpacity)),
-      watermarkTextMode: settings.watermarkTextMode || 'auto',
-    });
+    let nextDevelopPinHash = isHashedPin(settings.developPinHash)
+      ? settings.developPinHash
+      : undefined;
+    if (newDevelopPin.trim().length > 0 || confirmDevelopPin.trim().length > 0) {
+      if (newDevelopPin.trim().length < 4 || newDevelopPin.trim().length > 64) {
+        setError('PIN Developer baru harus 4–64 karakter.');
+        return;
+      }
+      if (newDevelopPin.trim() !== confirmDevelopPin.trim()) {
+        setError('Konfirmasi PIN Developer baru tidak cocok.');
+        return;
+      }
+      nextDevelopPinHash = await hashPinSecret(newDevelopPin.trim());
+    } else if (!nextDevelopPinHash && settings.developPin?.trim()) {
+      nextDevelopPinHash = await hashPinSecret(settings.developPin.trim());
+    }
 
-    setNewPin('');
-    setConfirmPin('');
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 3500);
+    setIsSaving(true);
+    try {
+      onSaveSettings({
+        className: className.trim(),
+        departmentName: departmentName.trim() || 'Jurusan',
+        schoolName: schoolName.trim() || 'Sekolah',
+        academicYear: academicYear.trim() || '2026/2027',
+        treasurerName: treasurerName.trim() || 'Bendahara Kelas',
+        developerName: developerName.trim() || 'Fahri Alzibbran',
+        developerInstagram: developerInstagram.trim() || 'fahrialzibbran',
+        targetAmount: Math.round(parsedTarget),
+        weeklyTargetAmount: Math.round(parsedWeeklyTarget),
+        announcement: announcement.trim(),
+        autoSyncTransaction,
+        adminPin: '',
+        ...(nextAdminPinHash ? { adminPinHash: nextAdminPinHash } : {}),
+        ...(nextDevelopPinHash ? { developPinHash: nextDevelopPinHash } : {}),
+        schoolLogoUrl: cleanSchoolLogo,
+        departmentLogoUrl: cleanDeptLogo,
+        galleryPhotoUrl: cleanGalleryPhoto || DEFAULT_GALLERY_PHOTO_URL,
+        watermarkPhotoUrl: cleanWatermarkPhoto || DEFAULT_WATERMARK_PHOTO_URL,
+        watermarkOpacity: Math.min(100, Math.max(0, watermarkOpacity)),
+        watermarkTextMode: settings.watermarkTextMode || 'auto',
+      });
+
+      setNewPin('');
+      setConfirmPin('');
+      setNewDevelopPin('');
+      setConfirmDevelopPin('');
+      setSavedNotice(true);
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = setTimeout(() => setSavedNotice(false), 3500);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -237,7 +320,7 @@ export function AdminSettingsTab({
               htmlFor="setting-target-amount"
               className="block text-xs font-semibold text-slate-700"
             >
-              Target Uang Kas per Siswa (Rp)
+              Target Total Kas per Siswa (Rp)
             </label>
             <input
               id="setting-target-amount"
@@ -246,13 +329,39 @@ export function AdminSettingsTab({
               step={1}
               value={targetAmount}
               onChange={(e) => setTargetAmount(e.target.value)}
-              placeholder="Contoh: 50000"
+              placeholder="Contoh: 156000"
               className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-mono-tabular text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
             />
             <p className="mt-1 text-[11px] text-slate-500">
-              Isi nominal target kas secara manual (Preview:{' '}
+              Target akhir yang ingin dicapai tiap siswa (Preview:{' '}
               <strong className="font-mono-tabular text-emerald-700">
                 {formatRupiah(Number(targetAmount) || 0)}
+              </strong>
+              )
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="setting-weekly-target-amount"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              Target Wajib per Minggu (Rp)
+            </label>
+            <input
+              id="setting-weekly-target-amount"
+              type="number"
+              min={0}
+              step={1}
+              value={weeklyTargetAmount}
+              onChange={(e) => setWeeklyTargetAmount(e.target.value)}
+              placeholder="Contoh: 5000"
+              className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-mono-tabular text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Patokan lunas mingguan & filter Sudah Bayar per minggu (Preview:{' '}
+              <strong className="font-mono-tabular text-slate-900">
+                {formatRupiah(Number(weeklyTargetAmount) || 0)}/minggu
               </strong>
               )
             </p>
@@ -599,10 +708,10 @@ export function AdminSettingsTab({
         {/* Change PIN Section */}
         <div className="mt-6 border-t border-slate-100 pt-5 dark:border-slate-800">
           <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-            Keamanan & Ganti PIN Admin
+            Keamanan PIN Admin & PIN Developer (/develop)
           </h4>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Kosongkan jika tidak ingin mengubah PIN saat ini.
+            Baik pintu masuk Admin maupun /develop wajib verifikasi PIN dan deteksi wajah kamera (Face ID). Kosongkan kolom jika tidak ingin mengubah PIN.
           </p>
 
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -611,7 +720,7 @@ export function AdminSettingsTab({
                 htmlFor="setting-new-pin"
                 className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
-                PIN / Password Baru
+                PIN Baru Admin (Panel Bendahara)
               </label>
               <input
                 id="setting-new-pin"
@@ -628,14 +737,52 @@ export function AdminSettingsTab({
                 htmlFor="setting-confirm-pin"
                 className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
-                Ulangi PIN Baru
+                Ulangi PIN Baru Admin
               </label>
               <input
                 id="setting-confirm-pin"
                 type="password"
                 value={confirmPin}
                 onChange={(e) => setConfirmPin(e.target.value)}
-                placeholder="Ketik ulang PIN baru"
+                placeholder="Ketik ulang PIN baru admin"
+                className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-mono-tabular text-slate-900 placeholder:font-sans focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="setting-new-develop-pin"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                PIN Khusus Developer (/develop) — Opsional
+              </label>
+              <input
+                id="setting-new-develop-pin"
+                type="password"
+                value={newDevelopPin}
+                onChange={(e) => setNewDevelopPin(e.target.value)}
+                placeholder={
+                  settings.developPinHash || settings.developPin
+                    ? 'Sudah diatur · Isi untuk mengganti'
+                    : 'Bawaan sama dengan PIN Admin'
+                }
+                className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-mono-tabular text-slate-900 placeholder:font-sans focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="setting-confirm-develop-pin"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Ulangi PIN Khusus Developer
+              </label>
+              <input
+                id="setting-confirm-develop-pin"
+                type="password"
+                value={confirmDevelopPin}
+                onChange={(e) => setConfirmDevelopPin(e.target.value)}
+                placeholder="Ketik ulang PIN developer"
                 className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-mono-tabular text-slate-900 placeholder:font-sans focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
@@ -670,10 +817,11 @@ export function AdminSettingsTab({
 
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors min-h-[42px]"
+            disabled={isSaving}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors min-h-[42px]"
           >
             <Save className="h-4 w-4" aria-hidden="true" />
-            <span>Simpan Pengaturan</span>
+            <span>{isSaving ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
           </button>
         </div>
       </form>

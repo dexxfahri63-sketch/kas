@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { isSafeImageDataOrUrl } from '../utils/securityLogLogic';
 
 interface LogoProps {
   src?: string;
@@ -8,11 +9,16 @@ interface LogoProps {
 
 export function SchoolLogo({ src, alt, className = 'h-9 w-9' }: LogoProps) {
   const [failed, setFailed] = useState(false);
+  const safeSrc = isSafeImageDataOrUrl(src) ? src!.trim() : '';
 
-  if (src && !failed) {
+  useEffect(() => {
+    setFailed(false);
+  }, [safeSrc]);
+
+  if (safeSrc && !failed) {
     return (
       <img
-        src={src}
+        src={safeSrc}
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
@@ -46,11 +52,16 @@ export function SchoolLogo({ src, alt, className = 'h-9 w-9' }: LogoProps) {
 
 export function DepartmentLogo({ src, alt, className = 'h-9 w-9' }: LogoProps) {
   const [failed, setFailed] = useState(false);
+  const safeSrc = isSafeImageDataOrUrl(src) ? src!.trim() : '';
 
-  if (src && !failed) {
+  useEffect(() => {
+    setFailed(false);
+  }, [safeSrc]);
+
+  if (safeSrc && !failed) {
     return (
       <img
-        src={src}
+        src={safeSrc}
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}

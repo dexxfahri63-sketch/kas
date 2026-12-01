@@ -1,7 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { Transaction, TransactionType } from '../../types/kas';
-import { getTodayIsoDate } from '../../utils/kasLogic';
+import {
+  MAX_SAFE_KAS_AMOUNT,
+  getTodayIsoDate,
+  isValidIsoDateString,
+} from '../../utils/kasLogic';
 
 interface TransactionFormModalProps {
   isOpen: boolean;
@@ -66,6 +70,17 @@ export function TransactionFormModal({
     }
   }, [isOpen, editingTransaction]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const categories = type === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
@@ -82,16 +97,16 @@ export function TransactionFormModal({
     e.preventDefault();
     const numericAmount = Number(amount);
 
-    if (!date) {
-      setError('Tanggal transaksi wajib diisi.');
+    if (!isValidIsoDateString(date)) {
+      setError('Tanggal transaksi tidak valid.');
       return;
     }
-    if (!description.trim() || description.trim().length < 3) {
-      setError('Keterangan transaksi minimal 3 karakter.');
+    if (!description.trim() || description.trim().length < 3 || description.trim().length > 200) {
+      setError('Keterangan transaksi harus 3–200 karakter.');
       return;
     }
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setError('Nominal transaksi harus lebih dari Rp 0.');
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > MAX_SAFE_KAS_AMOUNT) {
+      setError('Nominal transaksi harus antara Rp 1 hingga Rp 1.000.000.000.');
       return;
     }
 
@@ -109,9 +124,13 @@ export function TransactionFormModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="trx-modal-title"
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900"
+      >
         <div className="flex items-center justify-between gap-3">
           <h3 id="trx-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
             {editingTransaction ? 'Edit Transaksi Kas' : 'Tambah Transaksi Baru'}

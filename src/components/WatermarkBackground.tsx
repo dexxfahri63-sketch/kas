@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+import { isSafeImageDataOrUrl } from '../utils/securityLogLogic';
+
 interface WatermarkBackgroundProps {
   photoUrl: string;
   opacityPercent: number;
@@ -9,7 +12,14 @@ export function WatermarkBackground({
   opacityPercent,
   classNameLabel,
 }: WatermarkBackgroundProps) {
-  if (!photoUrl || opacityPercent <= 0) return null;
+  const [imgFailed, setImgFailed] = useState(false);
+  const safePhotoUrl = isSafeImageDataOrUrl(photoUrl) ? photoUrl.trim() : '';
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [safePhotoUrl]);
+
+  if (!safePhotoUrl || opacityPercent <= 0 || imgFailed) return null;
 
   const baseOpacity = Math.min(100, Math.max(5, opacityPercent)) / 100;
 
@@ -21,9 +31,10 @@ export function WatermarkBackground({
     >
       <img
         data-testid="class-watermark-image"
-        src={photoUrl}
+        src={safePhotoUrl}
         alt=""
         referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
         style={{ opacity: baseOpacity }}
         className="h-full w-full object-cover object-center transition-opacity duration-300"
       />

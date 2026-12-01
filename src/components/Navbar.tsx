@@ -5,6 +5,7 @@ import { DepartmentLogo, SchoolLogo } from './BrandLogos';
 
 interface NavbarProps {
   isAdminView: boolean;
+  panelLabel?: 'Panel Admin' | 'Mode Develop';
   onNavigatePublic: () => void;
   onLogoutAdmin: () => void;
   onSecretAdminTrigger: () => void;
@@ -15,6 +16,7 @@ interface NavbarProps {
 
 export function Navbar({
   isAdminView,
+  panelLabel = 'Panel Admin',
   onNavigatePublic,
   onLogoutAdmin,
   onSecretAdminTrigger,
@@ -117,7 +119,7 @@ export function Navbar({
           </nav>
         ) : (
           <div className="hidden md:flex items-center gap-2 text-sm font-medium text-slate-600 whitespace-nowrap">
-            <span>Panel Admin</span>
+            <span>{panelLabel}</span>
             <span aria-hidden="true">·</span>
             <span className="text-slate-900 font-semibold">{settings.className}</span>
           </div>

@@ -4,6 +4,7 @@ import {
   formatRupiah,
   getTodayIsoDate,
   resolveTargetKasAmount,
+  resolveWeeklyTargetKasAmount,
 } from '../utils/kasLogic';
 
 interface PrintReportHeaderProps {
@@ -11,6 +12,9 @@ interface PrintReportHeaderProps {
 }
 
 export function PrintReportHeader({ settings }: PrintReportHeaderProps) {
+  const targetTotal = resolveTargetKasAmount(settings);
+  const weeklyTarget = resolveWeeklyTargetKasAmount(settings);
+
   return (
     <div className="hidden print-only mb-6 border-b-2 border-slate-900 pb-4">
       <div className="flex items-start justify-between">
@@ -30,8 +34,11 @@ export function PrintReportHeader({ settings }: PrintReportHeaderProps) {
         <div className="text-right text-xs text-slate-600">
           <p>Dicetak: {formatDateId(getTodayIsoDate())}</p>
           <p>
-            Target Uang Kas: {formatRupiah(resolveTargetKasAmount(settings))} / siswa
+            Target Total: {formatRupiah(targetTotal)} / siswa
           </p>
+          {weeklyTarget > 0 && (
+            <p>Wajib Mingguan: {formatRupiah(weeklyTarget)} / minggu</p>
+          )}
         </div>
       </div>
     </div>

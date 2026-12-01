@@ -1,7 +1,10 @@
 {
   "name": "KasKelas — Manajemen Uang Kas Kelas",
   "description": "Aplikasi transparansi dan manajemen uang kas kelas modern dengan laporan publik real-time, rekap iuran siswa, riwayat transaksi, ekspor CSV/cetak, dan panel admin terlindungi PIN.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]

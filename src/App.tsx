@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import {
+  clearSecurityLogsInFirestore,
   commitManualPaymentAddInFirestore,
   commitManualPaymentRemoveInFirestore,
+  deleteSecurityLogInFirestore,
   deleteStudentInFirestore,
   deleteTransactionInFirestore,
   resetAllDataInFirestore,
+  saveSecurityLogInFirestore,
   saveSettingsInFirestore,
   saveStudentInFirestore,
   saveTransactionInFirestore,
@@ -14,6 +17,8 @@ import {
 } from './data/firebaseRepository';
 import { localKasRepository } from './data/storage';
 import {
+  AdminLoginAttemptLog,
+  AdminPortalTarget,
   KasData,
   KasSettings,
   Student,
@@ -21,12 +26,19 @@ import {
   TransactionType,
 } from './types/kas';
 import { formatFriendlyFirestoreError } from './utils/firestoreErrors';
+import {
+  buildCredentialFingerprint,
+  isSafeImageDataOrUrl,
+  resolveAdminPinCredential,
+  resolveDevelopPinCredential,
+} from './utils/securityLogLogic';
 import { useLenisScroll } from './utils/useLenisScroll';
 import {
   addManualStudentPayment,
   calculateDashboardSummary,
   generateStudentCsv,
   generateTransactionsCsv,
+  getWeekRangeForDate,
   removeStudentPayment,
 } from './utils/kasLogic';
 import { WatermarkBackground } from './components/WatermarkBackground';
@@ -39,11 +51,54 @@ import { PrintReportFooter, PrintReportHeader } from './components/PrintReportHe
 import { Footer } from './components/Footer';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { AdminDashboard } from './components/admin/AdminDashboard';
+import { DevelopDashboard } from './components/develop/DevelopDashboard';
 
 const ADMIN_AUTH_SESSION_KEY = 'kaskelas_admin_authenticated_v1';
+const DEVELOP_AUTH_SESSION_KEY = 'kaskelas_develop_authenticated_v1';
+const SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 jam
 
-function isAdminPath(): boolean {
-  return window.location.pathname.replace(/\/+$/, '') === '/admin';
+interface PortalSessionToken {
+  exp: number;
+  fp: string;
+}
+
+function readPortalSession(key: string): PortalSessionToken | null {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    if (raw === '1') {
+      return { exp: Date.now() + SESSION_TTL_MS, fp: 'legacy' };
+    }
+    const parsed = JSON.parse(raw) as Partial<PortalSessionToken>;
+    if (typeof parsed.exp === 'number' && parsed.exp > Date.now() && typeof parsed.fp === 'string') {
+      return { exp: parsed.exp, fp: parsed.fp };
+    }
+    window.sessionStorage.removeItem(key);
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writePortalSession(key: string, credential: string): void {
+  try {
+    const token: PortalSessionToken = {
+      exp: Date.now() + SESSION_TTL_MS,
+      fp: buildCredentialFingerprint(credential),
+    };
+    window.sessionStorage.setItem(key, JSON.stringify(token));
+  } catch {
+    // ignore
+  }
+}
+
+type AppRoute = 'public' | 'admin' | 'develop';
+
+function getCurrentRoute(): AppRoute {
+  const cleanPath = window.location.pathname.replace(/\/+$/, '');
+  if (cleanPath === '/develop') return 'develop';
+  if (cleanPath === '/admin') return 'admin';
+  return 'public';
 }
 
 function downloadCsvFile(filename: string, content: string) {
@@ -62,33 +117,44 @@ export default function App() {
   const [data, setData] = useState<KasData>(() => localKasRepository.load());
   const dataRef = useRef<KasData>(data);
   dataRef.current = data;
+  const anchorScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [firestoreError, setFirestoreError] = useState<string | null>(null);
 
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
-    try {
-      return window.sessionStorage.getItem(ADMIN_AUTH_SESSION_KEY) === '1';
-    } catch {
-      return false;
-    }
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() =>
+    Boolean(readPortalSession(ADMIN_AUTH_SESSION_KEY))
+  );
+
+  const [isDevelopAuthenticated, setIsDevelopAuthenticated] = useState<boolean>(() =>
+    Boolean(readPortalSession(DEVELOP_AUTH_SESSION_KEY))
+  );
+
+  const [activeRoute, setActiveRoute] = useState<AppRoute>(() => getCurrentRoute());
+  const [loginTargetPortal, setLoginTargetPortal] = useState<AdminPortalTarget>(() =>
+    getCurrentRoute() === 'develop' ? 'develop' : 'admin'
+  );
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(() => {
+    const initial = getCurrentRoute();
+    return initial === 'admin' || initial === 'develop';
   });
-
-  const [routeIsAdmin, setRouteIsAdmin] = useState<boolean>(() => isAdminPath());
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(() => isAdminPath());
   const [isPhotoFocusMode, setIsPhotoFocusMode] = useState<boolean>(false);
+  const [weekOffset, setWeekOffset] = useState<number>(0);
 
-  const showAdminDashboard = routeIsAdmin && isAdminAuthenticated;
+  const selectedWeekRange = useMemo(() => getWeekRangeForDate(undefined, weekOffset), [weekOffset]);
+
+  const showDevelopDashboard = activeRoute === 'develop' && isDevelopAuthenticated;
+  const showAdminDashboard = activeRoute === 'admin' && isAdminAuthenticated;
+  const isProtectedDashboardVisible = showAdminDashboard || showDevelopDashboard;
+
   const hasWatermark =
     Boolean(data.settings.watermarkPhotoUrl?.trim()) && (data.settings.watermarkOpacity ?? 0) > 0;
 
-  const { scrollToTarget } = useLenisScroll(`${showAdminDashboard}-${hasWatermark}`);
+  const { scrollToTarget } = useLenisScroll(`${isProtectedDashboardVisible}-${hasWatermark}`);
 
-  // Never turn tables/cards dark — keep light frosted glass so full-color watermark shines through
   useEffect(() => {
     document.documentElement.classList.remove('dark');
   }, []);
 
-  // Exit Photo Focus Mode with Escape key
   useEffect(() => {
     if (!isPhotoFocusMode) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -100,16 +166,52 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isPhotoFocusMode]);
 
-  // Real-time synchronization with Firebase Firestore (kass-84071)
+  useEffect(() => {
+    return () => {
+      if (anchorScrollTimerRef.current) {
+        clearTimeout(anchorScrollTimerRef.current);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const unsubscribe = subscribeKasData({
       onData: (cloudData) => {
         setData(cloudData);
         setFirestoreError(null);
+
+        // Auto-expire or invalidate cached sessions if PIN credential rotated on server
+        const adminSession = readPortalSession(ADMIN_AUTH_SESSION_KEY);
+        if (adminSession) {
+          const expectedAdminFp = buildCredentialFingerprint(
+            resolveAdminPinCredential(cloudData.settings)
+          );
+          if (adminSession.fp !== 'legacy' && adminSession.fp !== expectedAdminFp) {
+            try {
+              window.sessionStorage.removeItem(ADMIN_AUTH_SESSION_KEY);
+            } catch {
+              // ignore
+            }
+            setIsAdminAuthenticated(false);
+          }
+        }
+
+        const developSession = readPortalSession(DEVELOP_AUTH_SESSION_KEY);
+        if (developSession) {
+          const expectedDevFp = buildCredentialFingerprint(
+            resolveDevelopPinCredential(cloudData.settings)
+          );
+          if (developSession.fp !== 'legacy' && developSession.fp !== expectedDevFp) {
+            try {
+              window.sessionStorage.removeItem(DEVELOP_AUTH_SESSION_KEY);
+            } catch {
+              // ignore
+            }
+            setIsDevelopAuthenticated(false);
+          }
+        }
       },
-      onReady: () => {
-        // Subscription ready
-      },
+      onReady: () => {},
       onError: (err) => {
         setFirestoreError(formatFriendlyFirestoreError(err));
       },
@@ -117,34 +219,50 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Listen for browser back/forward navigation on /admin vs /
+  // Open login gate automatically when entering /admin or /develop unauthenticated
+  useEffect(() => {
+    if (activeRoute === 'develop' && !isDevelopAuthenticated) {
+      setLoginTargetPortal('develop');
+      setIsLoginModalOpen(true);
+    } else if (activeRoute === 'admin' && !isAdminAuthenticated) {
+      setLoginTargetPortal('admin');
+      setIsLoginModalOpen(true);
+    }
+  }, [activeRoute, isAdminAuthenticated, isDevelopAuthenticated]);
+
+  // Listen for browser back/forward navigation on /, /admin, /develop
   useEffect(() => {
     const handlePopState = () => {
-      const onAdminRoute = isAdminPath();
-      setRouteIsAdmin(onAdminRoute);
-      if (onAdminRoute) {
+      const nextRoute = getCurrentRoute();
+      setActiveRoute(nextRoute);
+      if (nextRoute !== 'public') {
         setIsPhotoFocusMode(false);
       }
-      if (onAdminRoute && !isAdminAuthenticated) {
+      if (nextRoute === 'develop' && !isDevelopAuthenticated) {
+        setLoginTargetPortal('develop');
         setIsLoginModalOpen(true);
-      } else if (!onAdminRoute) {
+      } else if (nextRoute === 'admin' && !isAdminAuthenticated) {
+        setLoginTargetPortal('admin');
+        setIsLoginModalOpen(true);
+      } else if (nextRoute === 'public') {
         setIsLoginModalOpen(false);
       }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isAdminAuthenticated]);
+  }, [isAdminAuthenticated, isDevelopAuthenticated]);
 
   const summary = useMemo(
-    () => calculateDashboardSummary(data.students, data.transactions, data.settings),
-    [data.students, data.transactions, data.settings]
+    () =>
+      calculateDashboardSummary(data.students, data.transactions, data.settings, selectedWeekRange),
+    [data.students, data.transactions, data.settings, selectedWeekRange]
   );
 
-  const navigateTo = useCallback((path: '/' | '/admin') => {
+  const navigateTo = useCallback((path: '/' | '/admin' | '/develop') => {
     if (window.location.pathname !== path) {
       window.history.pushState({}, '', path);
     }
-    setRouteIsAdmin(path === '/admin');
+    setActiveRoute(path === '/develop' ? 'develop' : path === '/admin' ? 'admin' : 'public');
   }, []);
 
   const handleSecretAdminTrigger = () => {
@@ -152,16 +270,23 @@ export default function App() {
     if (isAdminAuthenticated) {
       navigateTo('/admin');
     } else {
+      setLoginTargetPortal('admin');
       setIsLoginModalOpen(true);
     }
   };
 
-  const handleAdminLoginSuccess = () => {
-    try {
-      window.sessionStorage.setItem(ADMIN_AUTH_SESSION_KEY, '1');
-    } catch {
-      // ignore
+  const handleLoginSuccess = () => {
+    if (loginTargetPortal === 'develop') {
+      const devCredential = resolveDevelopPinCredential(dataRef.current.settings);
+      writePortalSession(DEVELOP_AUTH_SESSION_KEY, devCredential);
+      setIsDevelopAuthenticated(true);
+      setIsLoginModalOpen(false);
+      navigateTo('/develop');
+      return;
     }
+
+    const adminCredential = resolveAdminPinCredential(dataRef.current.settings);
+    writePortalSession(ADMIN_AUTH_SESSION_KEY, adminCredential);
     setIsAdminAuthenticated(true);
     setIsLoginModalOpen(false);
     navigateTo('/admin');
@@ -169,27 +294,48 @@ export default function App() {
 
   const handleCloseLoginModal = () => {
     setIsLoginModalOpen(false);
-    if (routeIsAdmin && !isAdminAuthenticated) {
+    if (
+      (activeRoute === 'admin' && !isAdminAuthenticated) ||
+      (activeRoute === 'develop' && !isDevelopAuthenticated)
+    ) {
       navigateTo('/');
     }
   };
 
-  const handleLogoutAdmin = () => {
-    try {
-      window.sessionStorage.removeItem(ADMIN_AUTH_SESSION_KEY);
-    } catch {
-      // ignore
+  const handleLogoutProtectedSession = () => {
+    if (activeRoute === 'develop') {
+      try {
+        window.sessionStorage.removeItem(DEVELOP_AUTH_SESSION_KEY);
+      } catch {
+        // ignore
+      }
+      setIsDevelopAuthenticated(false);
+    } else {
+      try {
+        window.sessionStorage.removeItem(ADMIN_AUTH_SESSION_KEY);
+      } catch {
+        // ignore
+      }
+      setIsAdminAuthenticated(false);
     }
-    setIsAdminAuthenticated(false);
     setIsLoginModalOpen(false);
     navigateTo('/');
+  };
+
+  const handleNavigateAdminFromDevelop = () => {
+    if (isAdminAuthenticated) {
+      navigateTo('/admin');
+    } else {
+      setLoginTargetPortal('admin');
+      setIsLoginModalOpen(true);
+    }
   };
 
   const handleFirestoreMutationError = useCallback((err: unknown) => {
     setFirestoreError(formatFriendlyFirestoreError(err));
   }, []);
 
-  // Admin Mutations (optimistic state + real-time Firebase Firestore sync)
+  // Admin Mutations (optimistic state + real-time Firebase RTDB sync)
   const handleAddStudentPayment = (
     studentId: string,
     payload: { amount: number; date: string; note?: string }
@@ -385,9 +531,53 @@ export default function App() {
       .catch(handleFirestoreMutationError);
   };
 
+  const handleRecordSecurityAttempt = useCallback((log: AdminLoginAttemptLog) => {
+    const existingLogs = dataRef.current.securityLogs || [];
+    const exists = existingLogs.some((item) => item.id === log.id);
+    const updatedLogs = exists
+      ? existingLogs.map((item) => (item.id === log.id ? log : item))
+      : [log, ...existingLogs];
+    const next: KasData = {
+      ...dataRef.current,
+      securityLogs: updatedLogs.slice(0, 120),
+    };
+    setData(next);
+    localKasRepository.save(next);
+
+    saveSecurityLogInFirestore(log).catch((err) => {
+      console.warn('Security log sync warning:', err);
+    });
+  }, []);
+
+  const handleDeleteSecurityLog = (logId: string) => {
+    const next: KasData = {
+      ...dataRef.current,
+      securityLogs: (dataRef.current.securityLogs || []).filter((item) => item.id !== logId),
+    };
+    setData(next);
+    localKasRepository.save(next);
+
+    deleteSecurityLogInFirestore(logId)
+      .then(() => setFirestoreError(null))
+      .catch(handleFirestoreMutationError);
+  };
+
+  const handleClearSecurityLogs = () => {
+    const next: KasData = {
+      ...dataRef.current,
+      securityLogs: [],
+    };
+    setData(next);
+    localKasRepository.save(next);
+
+    clearSecurityLogsInFirestore()
+      .then(() => setFirestoreError(null))
+      .catch(handleFirestoreMutationError);
+  };
+
   // Exports
   const handleExportStudentsCsv = () => {
-    const csv = generateStudentCsv(data.students, data.settings);
+    const csv = generateStudentCsv(data.students, data.settings, selectedWeekRange);
     const slug = data.settings.className.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     downloadCsvFile(`rekap-siswa-${slug}.csv`, csv);
   };
@@ -404,8 +594,20 @@ export default function App() {
 
   const handleAnchorNavigate = (target: string) => {
     setIsPhotoFocusMode(false);
-    setTimeout(() => scrollToTarget(target), 20);
+    if (anchorScrollTimerRef.current) {
+      clearTimeout(anchorScrollTimerRef.current);
+    }
+    anchorScrollTimerRef.current = setTimeout(() => scrollToTarget(target), 20);
   };
+
+  const activeExpectedPin =
+    loginTargetPortal === 'develop'
+      ? resolveDevelopPinCredential(data.settings)
+      : resolveAdminPinCredential(data.settings);
+
+  const isLoginModalVisible =
+    isLoginModalOpen &&
+    !(loginTargetPortal === 'develop' ? isDevelopAuthenticated : isAdminAuthenticated);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -421,12 +623,13 @@ export default function App() {
         />
 
         <Navbar
-          isAdminView={showAdminDashboard}
+          isAdminView={isProtectedDashboardVisible}
+          panelLabel={showDevelopDashboard ? 'Mode Develop' : 'Panel Admin'}
           onNavigatePublic={() => {
             setIsPhotoFocusMode(false);
             navigateTo('/');
           }}
-          onLogoutAdmin={handleLogoutAdmin}
+          onLogoutAdmin={handleLogoutProtectedSession}
           onSecretAdminTrigger={handleSecretAdminTrigger}
           onAnchorNavigate={handleAnchorNavigate}
           settings={data.settings}
@@ -455,10 +658,22 @@ export default function App() {
             </div>
           )}
 
-          {showAdminDashboard ? (
+          {showDevelopDashboard ? (
+            <DevelopDashboard
+              data={data}
+              onSaveSettings={handleSaveSettings}
+              onResetAllData={handleResetAllData}
+              onDeleteSecurityLog={handleDeleteSecurityLog}
+              onClearSecurityLogs={handleClearSecurityLogs}
+              onNavigateAdmin={handleNavigateAdminFromDevelop}
+            />
+          ) : showAdminDashboard ? (
             <AdminDashboard
               data={data}
               summary={summary}
+              weekRange={selectedWeekRange}
+              weekOffset={weekOffset}
+              onChangeWeekOffset={setWeekOffset}
               onAddStudentPayment={handleAddStudentPayment}
               onRemoveStudentPayment={handleRemoveStudentPayment}
               onAddStudent={handleAddStudent}
@@ -467,8 +682,6 @@ export default function App() {
               onAddTransaction={handleAddTransaction}
               onEditTransaction={handleEditTransaction}
               onDeleteTransaction={handleDeleteTransaction}
-              onSaveSettings={handleSaveSettings}
-              onResetAllData={handleResetAllData}
             />
           ) : (
             <div data-testid="public-content-wrapper" className="space-y-8 sm:space-y-10">
@@ -486,12 +699,16 @@ export default function App() {
               <FinancialOverviewSection
                 summary={summary}
                 transactions={data.transactions}
+                weekRange={selectedWeekRange}
                 hasWatermark={hasWatermark}
               />
 
               <StudentRosterSection
                 students={data.students}
                 settings={data.settings}
+                weekRange={selectedWeekRange}
+                weekOffset={weekOffset}
+                onChangeWeekOffset={setWeekOffset}
                 hasWatermark={hasWatermark}
               />
 
@@ -505,58 +722,62 @@ export default function App() {
           )}
         </main>
 
-        {!showAdminDashboard && (
+        {!isProtectedDashboardVisible && (
           <Footer settings={data.settings} hasWatermark={hasWatermark} />
         )}
 
         {/* Crisp Full-Class Gallery Lightbox (View-Only on Public Page) */}
-        {!showAdminDashboard && isPhotoFocusMode && data.settings.galleryPhotoUrl && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Galeri Foto Sekelas ${data.settings.className}`}
-            data-testid="photo-focus-modal"
-            onClick={() => setIsPhotoFocusMode(false)}
-            className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 sm:p-8"
-          >
+        {!isProtectedDashboardVisible &&
+          isPhotoFocusMode &&
+          isSafeImageDataOrUrl(data.settings.galleryPhotoUrl) && (
             <div
-              onClick={(e) => e.stopPropagation()}
-              className="relative flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white p-2 shadow-2xl sm:p-3"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Galeri Foto Sekelas ${data.settings.className}`}
+              data-testid="photo-focus-modal"
+              onClick={() => setIsPhotoFocusMode(false)}
+              className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 sm:p-8"
             >
-              <div className="flex items-center justify-between gap-3 px-2 pb-2.5 pt-1">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-emerald-700">Galeri Foto Kelas</p>
-                  <p className="truncate text-sm font-bold text-slate-900">
-                    {data.settings.className} · {data.settings.departmentName} · {data.settings.schoolName}
-                  </p>
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white p-2 shadow-2xl sm:p-3"
+              >
+                <div className="flex items-center justify-between gap-3 px-2 pb-2.5 pt-1">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-emerald-700">Galeri Foto Kelas</p>
+                    <p className="truncate text-sm font-bold text-slate-900">
+                      {data.settings.className} · {data.settings.departmentName} · {data.settings.schoolName}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="exit-photo-focus"
+                    onClick={() => setIsPhotoFocusMode(false)}
+                    aria-label="Tutup galeri foto penuh"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors min-h-[38px]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Tutup</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  data-testid="exit-photo-focus"
-                  onClick={() => setIsPhotoFocusMode(false)}
-                  aria-label="Tutup galeri foto penuh"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors min-h-[38px]"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Tutup</span>
-                </button>
-              </div>
-              <div className="overflow-hidden rounded-xl bg-slate-100">
-                <img
-                  src={data.settings.galleryPhotoUrl}
-                  alt={`Foto Sekelas ${data.settings.className}`}
-                  referrerPolicy="no-referrer"
-                  className="max-h-[78vh] w-full object-contain"
-                />
+                <div className="overflow-hidden rounded-xl bg-slate-100">
+                  <img
+                    src={data.settings.galleryPhotoUrl}
+                    alt={`Foto Sekelas ${data.settings.className}`}
+                    referrerPolicy="no-referrer"
+                    className="max-h-[78vh] w-full object-contain"
+                  />
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
         <AdminLoginModal
-          isOpen={isLoginModalOpen && !isAdminAuthenticated}
-          expectedPin={data.settings.adminPin}
-          onSuccess={handleAdminLoginSuccess}
+          isOpen={isLoginModalVisible}
+          targetPortal={loginTargetPortal}
+          expectedPin={activeExpectedPin}
+          onRecordAttempt={handleRecordSecurityAttempt}
+          onSuccess={handleLoginSuccess}
           onClose={handleCloseLoginModal}
         />
       </div>

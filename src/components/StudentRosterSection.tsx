@@ -5,6 +5,8 @@ import {
   Calendar,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   Search,
@@ -19,16 +21,23 @@ import {
   StudentSortOption,
 } from '../types/kas';
 import {
+  WeekRange,
   calculateStudentMetrics,
   filterAndSortStudents,
   formatDateId,
   formatRupiah,
+  getWeekContextBadge,
+  isDateInWeekRange,
   resolveTargetKasAmount,
+  resolveWeeklyTargetKasAmount,
 } from '../utils/kasLogic';
 
 interface StudentRosterSectionProps {
   students: Student[];
   settings: KasSettings;
+  weekRange: WeekRange;
+  weekOffset: number;
+  onChangeWeekOffset: (nextOffset: number) => void;
   hasWatermark?: boolean;
 }
 
@@ -60,6 +69,9 @@ function StatusBadge({ status, label }: { status: PaymentStatus; label: string }
 export function StudentRosterSection({
   students,
   settings,
+  weekRange,
+  weekOffset,
+  onChangeWeekOffset,
   hasWatermark = false,
 }: StudentRosterSectionProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -67,9 +79,14 @@ export function StudentRosterSection({
   const [sortBy, setSortBy] = useState<StudentSortOption>('absen');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
+  const weeklyTarget = resolveWeeklyTargetKasAmount(settings);
+  const overallTarget = resolveTargetKasAmount(settings);
+  const weekBadge = getWeekContextBadge(weekOffset);
+
   const filteredStudents = useMemo(
-    () => filterAndSortStudents(students, settings, searchQuery, statusFilter, sortBy),
-    [students, settings, searchQuery, statusFilter, sortBy]
+    () =>
+      filterAndSortStudents(students, settings, searchQuery, statusFilter, sortBy, weekRange),
+    [students, settings, searchQuery, statusFilter, sortBy, weekRange]
   );
 
   const toggleExpand = (id: string) => {
@@ -94,7 +111,7 @@ export function StudentRosterSection({
 
   return (
     <section id="daftar-siswa" aria-labelledby="heading-siswa" className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className={headingSurfaceClass}>
           <WordRevealTitle
             as="h2"
@@ -103,11 +120,62 @@ export function StudentRosterSection({
             className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl"
           />
           <p className="mt-0.5 text-xs text-slate-500">
-            Menampilkan {filteredStudents.length} dari {students.length} siswa · Target uang kas:{' '}
+            Menampilkan {filteredStudents.length} dari {students.length} siswa · Wajib mingguan:{' '}
             <span className="font-mono-tabular font-semibold text-slate-900">
-              {formatRupiah(resolveTargetKasAmount(settings))}
+              {formatRupiah(weeklyTarget)}
+            </span>{' '}
+            · Target total:{' '}
+            <span className="font-mono-tabular font-semibold text-emerald-700">
+              {formatRupiah(overallTarget)}
             </span>
           </p>
+        </div>
+
+        {/* Week Navigator (auto-resets every Monday to new week; lets user inspect past/next weeks) */}
+        <div
+          data-testid="week-filter-controls"
+          className={`no-print inline-flex flex-wrap items-center gap-1.5 rounded-2xl border p-1.5 ${panelSurfaceClass}`}
+        >
+          <button
+            type="button"
+            data-testid="week-prev-btn"
+            onClick={() => onChangeWeekOffset(weekOffset - 1)}
+            aria-label="Lihat minggu sebelumnya"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <div className="px-2.5 text-center">
+            <p className="text-[11px] font-bold text-emerald-700 leading-tight">{weekBadge}</p>
+            <p
+              data-testid="week-range-label"
+              className="text-xs font-mono-tabular font-semibold text-slate-800 whitespace-nowrap"
+            >
+              {weekRange.label}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            data-testid="week-next-btn"
+            onClick={() => onChangeWeekOffset(weekOffset + 1)}
+            aria-label="Lihat minggu berikutnya"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          {weekOffset !== 0 && (
+            <button
+              type="button"
+              data-testid="week-reset-btn"
+              onClick={() => onChangeWeekOffset(0)}
+              className="ml-0.5 rounded-xl bg-emerald-600 px-3 py-2 text-[11px] font-semibold text-white hover:bg-emerald-700 transition-colors whitespace-nowrap"
+            >
+              Minggu Ini
+            </button>
+          )}
         </div>
       </div>
 
@@ -147,7 +215,7 @@ export function StudentRosterSection({
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between lg:justify-end">
           <div
             role="group"
-            aria-label="Filter status pembayaran siswa"
+            aria-label="Filter status pembayaran mingguan siswa"
             className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1"
           >
             {(
@@ -160,6 +228,7 @@ export function StudentRosterSection({
               <button
                 key={opt.value}
                 type="button"
+                data-testid={`student-filter-${opt.value}`}
                 onClick={() => setStatusFilter(opt.value)}
                 aria-pressed={statusFilter === opt.value}
                 className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap min-h-[38px] ${
@@ -188,7 +257,7 @@ export function StudentRosterSection({
             >
               <option value="absen">No. Absen</option>
               <option value="name">Nama A–Z</option>
-              <option value="status">Status Pembayaran</option>
+              <option value="status">Status Mingguan</option>
             </select>
           </div>
         </div>
@@ -202,10 +271,10 @@ export function StudentRosterSection({
           className={`rounded-2xl border px-6 py-12 text-center ${panelSurfaceClass}`}
         >
           <p className="text-sm font-semibold text-slate-800">
-            Tidak ada siswa yang sesuai dengan filter atau pencarian.
+            Tidak ada siswa yang sesuai dengan filter atau pencarian pada {weekBadge.toLowerCase()}.
           </p>
           <p className="mt-1 text-xs text-slate-600">
-            Coba ubah kata kunci pencarian atau pilih filter status lainnya.
+            Coba ubah kata kunci pencarian, pilih minggu lain, atau pilih filter status lainnya.
           </p>
           <button
             type="button"
@@ -229,17 +298,21 @@ export function StudentRosterSection({
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className={`border-b text-xs font-semibold ${theadClass}`}>
-                    <th className="py-3.5 pl-5 pr-3 w-16">No.</th>
-                    <th className="py-3.5 px-3 min-w-[180px]">Nama Siswa</th>
-                    <th className="py-3.5 px-3 min-w-[260px]">Riwayat Pemberian Kas</th>
-                    <th className="py-3.5 px-3 text-right whitespace-nowrap">Terbayar</th>
-                    <th className="py-3.5 px-3 text-right whitespace-nowrap">Tunggakan</th>
+                    <th className="py-3.5 pl-5 pr-3 w-14">No.</th>
+                    <th className="py-3.5 px-3 min-w-[170px]">Nama Siswa</th>
+                    <th className="py-3.5 px-3 min-w-[230px]">Riwayat Pemberian Kas</th>
+                    <th className="py-3.5 px-3 text-right whitespace-nowrap">
+                      Setoran {weekBadge}
+                    </th>
+                    <th className="py-3.5 px-3 text-right whitespace-nowrap">
+                      Progres Target
+                    </th>
                     <th className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredStudents.map((student) => {
-                    const metrics = calculateStudentMetrics(student, settings);
+                    const metrics = calculateStudentMetrics(student, settings, weekRange);
                     const sortedPayments = [...student.payments].sort((a, b) =>
                       b.date.localeCompare(a.date)
                     );
@@ -266,26 +339,35 @@ export function StudentRosterSection({
                             </span>
                           ) : (
                             <div className="space-y-1">
-                              {visiblePayments.map((pay) => (
-                                <div
-                                  key={pay.id}
-                                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-700"
-                                >
-                                  <span className="font-mono-tabular text-slate-500">
-                                    {formatDateId(pay.date)}
-                                  </span>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-mono-tabular font-semibold text-emerald-700">
-                                    {formatRupiah(pay.amount)}
-                                  </span>
-                                  {pay.note && (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="text-slate-500">{pay.note}</span>
-                                    </>
-                                  )}
-                                </div>
-                              ))}
+                              {visiblePayments.map((pay) => {
+                                const inActiveWeek = isDateInWeekRange(pay.date, weekRange);
+                                return (
+                                  <div
+                                    key={pay.id}
+                                    className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-700"
+                                  >
+                                    <span
+                                      className={`font-mono-tabular ${
+                                        inActiveWeek
+                                          ? 'font-semibold text-emerald-700'
+                                          : 'text-slate-500'
+                                      }`}
+                                    >
+                                      {formatDateId(pay.date)}
+                                    </span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-mono-tabular font-semibold text-emerald-700">
+                                      {formatRupiah(pay.amount)}
+                                    </span>
+                                    {pay.note && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="text-slate-500">{pay.note}</span>
+                                      </>
+                                    )}
+                                  </div>
+                                );
+                              })}
                               {sortedPayments.length > 2 && (
                                 <button
                                   type="button"
@@ -308,17 +390,35 @@ export function StudentRosterSection({
                             </div>
                           )}
                         </td>
-                        <td className="py-3.5 px-3 text-right font-mono-tabular text-xs font-semibold text-slate-900 whitespace-nowrap">
-                          {formatRupiah(metrics.totalPaid)}
-                        </td>
-                        <td className="py-3.5 px-3 text-right font-mono-tabular text-xs font-semibold whitespace-nowrap text-slate-500">
-                          {metrics.totalDue > 0 ? (
-                            <span className="text-red-600">
-                              -{formatRupiah(metrics.totalDue)}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">Rp 0</span>
+                        <td className="py-3.5 px-3 text-right font-mono-tabular text-xs whitespace-nowrap">
+                          <div className="font-semibold text-slate-900">
+                            {formatRupiah(metrics.weeklyPaid)}
+                          </div>
+                          {metrics.weeklyTargetAmount > 0 && (
+                            <div
+                              className={`text-[11px] font-medium ${
+                                metrics.weeklyDue > 0 ? 'text-red-600' : 'text-emerald-700'
+                              }`}
+                            >
+                              {metrics.weeklyDue > 0
+                                ? `Kurang ${formatRupiah(metrics.weeklyDue)}`
+                                : `Lunas / ${formatRupiah(metrics.weeklyTargetAmount)}`}
+                            </div>
                           )}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-mono-tabular text-xs whitespace-nowrap">
+                          <div className="font-semibold text-slate-900">
+                            {formatRupiah(metrics.totalPaid)}
+                          </div>
+                          <div
+                            className={`text-[11px] font-medium ${
+                              metrics.totalDue > 0 ? 'text-slate-500' : 'text-emerald-700'
+                            }`}
+                          >
+                            {metrics.totalDue > 0
+                              ? `Sisa target ${formatRupiah(metrics.totalDue)}`
+                              : `Capai target ${formatRupiah(metrics.targetAmount)}`}
+                          </div>
                         </td>
                         <td className="py-3.5 pl-3 pr-5 text-right">
                           <StatusBadge status={metrics.status} label={metrics.statusLabel} />
@@ -334,7 +434,7 @@ export function StudentRosterSection({
           {/* Mobile Card List View */}
           <div className="print-mobile-cards grid grid-cols-1 gap-3 md:hidden">
             {filteredStudents.map((student, idx) => {
-              const metrics = calculateStudentMetrics(student, settings);
+              const metrics = calculateStudentMetrics(student, settings, weekRange);
               const sortedPayments = [...student.payments].sort((a, b) =>
                 b.date.localeCompare(a.date)
               );
@@ -368,22 +468,38 @@ export function StudentRosterSection({
                   <div className="mt-3.5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
                     <div>
                       <span className="block text-[11px] font-medium text-slate-500">
-                        Total Terbayar
+                        {weekBadge}
+                      </span>
+                      <span className="mt-0.5 block font-mono-tabular text-sm font-bold text-slate-900">
+                        {formatRupiah(metrics.weeklyPaid)}
+                      </span>
+                      {metrics.weeklyTargetAmount > 0 && (
+                        <span
+                          className={`block text-[11px] font-mono-tabular font-medium ${
+                            metrics.weeklyDue > 0 ? 'text-red-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {metrics.weeklyDue > 0
+                            ? `Kurang ${formatRupiah(metrics.weeklyDue)}`
+                            : `Target ${formatRupiah(metrics.weeklyTargetAmount)} lunas`}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-right">
+                      <span className="block text-[11px] font-medium text-slate-500">
+                        Total / Target Kas
                       </span>
                       <span className="mt-0.5 block font-mono-tabular text-sm font-bold text-slate-900">
                         {formatRupiah(metrics.totalPaid)}
                       </span>
-                    </div>
-                    <div className="text-right">
-                      <span className="block text-[11px] font-medium text-slate-500">
-                        Tunggakan
-                      </span>
                       <span
-                        className={`mt-0.5 block font-mono-tabular text-sm font-bold ${
-                          metrics.totalDue > 0 ? 'text-red-600' : 'text-slate-400'
+                        className={`block text-[11px] font-mono-tabular font-medium ${
+                          metrics.totalDue > 0 ? 'text-slate-500' : 'text-emerald-700'
                         }`}
                       >
-                        {metrics.totalDue > 0 ? `-${formatRupiah(metrics.totalDue)}` : 'Rp 0'}
+                        {metrics.totalDue > 0
+                          ? `Sisa ${formatRupiah(metrics.totalDue)}`
+                          : 'Target Tercapai'}
                       </span>
                     </div>
                   </div>
@@ -403,7 +519,13 @@ export function StudentRosterSection({
                             className="flex items-center justify-between gap-2 text-xs"
                           >
                             <div className="min-w-0 truncate text-slate-700">
-                              <span className="font-mono-tabular text-slate-500">
+                              <span
+                                className={`font-mono-tabular ${
+                                  isDateInWeekRange(pay.date, weekRange)
+                                    ? 'font-semibold text-emerald-700'
+                                    : 'text-slate-500'
+                                }`}
+                              >
                                 {formatDateId(pay.date)}
                               </span>
                               {pay.note && <span className="ml-1.5">· {pay.note}</span>}
@@ -425,3 +547,4 @@ export function StudentRosterSection({
     </section>
   );
 }
+
