@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Download, Image as ImageIcon, Maximize2, Megaphone, Printer } from 'lucide-react';
 import { motion } from 'motion/react';
 import { KasSettings } from '../types/kas';
-import { formatRupiah } from '../utils/kasLogic';
+import { formatRupiah, resolveTargetKasAmount } from '../utils/kasLogic';
 import { WordRevealTitle } from './WordRevealTitle';
 
 interface HeroHeaderProps {
@@ -23,7 +23,7 @@ export function HeroHeader({
   onTogglePhotoFocus,
 }: HeroHeaderProps) {
   const [galleryImgFailed, setGalleryImgFailed] = useState(false);
-  const targetTotal = settings.weeklyFee * settings.activeWeeks;
+  const targetTotal = resolveTargetKasAmount(settings);
   const galleryPhotoUrl = settings.galleryPhotoUrl?.trim() || '';
 
   const headerWrapperClass = hasWatermark
@@ -65,18 +65,11 @@ export function HeroHeader({
 
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
             <span className="whitespace-nowrap">
-              Iuran referensi{' '}
-              <span className="font-semibold text-slate-900 font-mono-tabular">
-                {formatRupiah(settings.weeklyFee)}
-              </span>{' '}
-              <span className="font-semibold text-slate-900">/ {settings.periodLabel}</span>
-            </span>
-            <span className="text-slate-300" aria-hidden="true">
-              ·
-            </span>
-            <span className="whitespace-nowrap">
-              Target berjalan ({settings.activeWeeks} {settings.periodLabel}):{' '}
-              <strong className="font-semibold text-emerald-700 font-mono-tabular">
+              Target uang kas per siswa:{' '}
+              <strong
+                data-testid="hero-target-amount"
+                className="font-semibold text-emerald-700 font-mono-tabular"
+              >
                 {formatRupiah(targetTotal)}
               </strong>
             </span>

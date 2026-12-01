@@ -1,5 +1,10 @@
 import { KasSettings } from '../types/kas';
-import { formatDateId, formatRupiah, getTodayIsoDate } from '../utils/kasLogic';
+import {
+  formatDateId,
+  formatRupiah,
+  getTodayIsoDate,
+  resolveTargetKasAmount,
+} from '../utils/kasLogic';
 
 interface PrintReportHeaderProps {
   settings: KasSettings;
@@ -25,8 +30,7 @@ export function PrintReportHeader({ settings }: PrintReportHeaderProps) {
         <div className="text-right text-xs text-slate-600">
           <p>Dicetak: {formatDateId(getTodayIsoDate())}</p>
           <p>
-            Iuran: {formatRupiah(settings.weeklyFee)} / {settings.periodLabel} ({settings.activeWeeks}{' '}
-            {settings.periodLabel})
+            Target Uang Kas: {formatRupiah(resolveTargetKasAmount(settings))} / siswa
           </p>
         </div>
       </div>

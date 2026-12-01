@@ -1,0 +1,83 @@
+{
+  "entities": {
+    "KasConfig": {
+      "title": "KasConfig",
+      "description": "Class cash configuration, school/department identity, and announcement settings",
+      "type": "object",
+      "properties": {
+        "className": { "type": "string", "maxLength": 64 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "schoolName": { "type": "string", "maxLength": 120 },
+        "academicYear": { "type": "string", "maxLength": 32 },
+        "treasurerName": { "type": "string", "maxLength": 80 },
+        "developerName": { "type": "string", "maxLength": 80 },
+        "developerInstagram": { "type": "string", "maxLength": 120 },
+        "weeklyFee": { "type": "number" },
+        "activeWeeks": { "type": "number" },
+        "periodLabel": { "type": "string", "maxLength": 32 },
+        "announcement": { "type": "string", "maxLength": 1000 },
+        "autoSyncTransaction": { "type": "boolean" },
+        "adminPin": { "type": "string", "maxLength": 64 },
+        "watermarkOpacity": { "type": "number" },
+        "watermarkTextMode": { "type": "string", "enum": ["auto", "dark-text", "light-text"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["className", "weeklyFee", "activeWeeks", "adminPin"]
+    },
+    "KasMedia": {
+      "title": "KasMedia",
+      "description": "Separate media assets (gallery photo, watermark photo, school logo, department logo)",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "maxLength": 900000 }
+      },
+      "required": ["url"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Class student record with payment history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "absen": { "type": "number" },
+        "name": { "type": "string", "maxLength": 120 },
+        "payments": { "type": "array" }
+      },
+      "required": ["id", "absen", "name", "payments"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Class cash income or expense ledger entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 16 },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "category": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 300 },
+        "amount": { "type": "number" },
+        "linkedStudentId": { "type": "string", "maxLength": 128 },
+        "linkedPaymentId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "date", "type", "category", "description", "amount"]
+    }
+  },
+  "firestore": {
+    "/kas_config/main": {
+      "schema": { "$ref": "#/entities/KasConfig" },
+      "description": "Singleton class cash configuration document"
+    },
+    "/kas_media/{mediaKey}": {
+      "schema": { "$ref": "#/entities/KasMedia" },
+      "description": "Media assets for gallery photo, background watermark, and logos"
+    },
+    "/kas_students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student roster and per-student deposit history"
+    },
+    "/kas_transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Class cash income and expense history"
+    }
+  }
+}

@@ -38,7 +38,19 @@ export function resizeImageToDataUrl(
         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
         // Preserve transparency for PNG/WebP logos when small, otherwise JPEG for compact photos
         const outputType = file.type === 'image/png' && maxWidth <= 320 ? 'image/png' : 'image/jpeg';
-        resolve(canvas.toDataURL(outputType, quality));
+        let currentQuality = quality;
+        let dataUrl = canvas.toDataURL(outputType, currentQuality);
+
+        // Jaga ukuran data URL tetap aman di bawah batas 1MB dokumen Firestore
+        const MAX_DATA_URL_LENGTH = 850_000;
+        if (outputType === 'image/jpeg') {
+          while (dataUrl.length > MAX_DATA_URL_LENGTH && currentQuality > 0.35) {
+            currentQuality = Number((currentQuality - 0.12).toFixed(2));
+            dataUrl = canvas.toDataURL('image/jpeg', currentQuality);
+          }
+        }
+
+        resolve(dataUrl);
       };
       img.src = result;
     };

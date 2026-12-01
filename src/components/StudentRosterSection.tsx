@@ -23,6 +23,7 @@ import {
   filterAndSortStudents,
   formatDateId,
   formatRupiah,
+  resolveTargetKasAmount,
 } from '../utils/kasLogic';
 
 interface StudentRosterSectionProps {
@@ -102,9 +103,9 @@ export function StudentRosterSection({
             className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl"
           />
           <p className="mt-0.5 text-xs text-slate-500">
-            Menampilkan {filteredStudents.length} dari {students.length} siswa · Target iuran:{' '}
+            Menampilkan {filteredStudents.length} dari {students.length} siswa · Target uang kas:{' '}
             <span className="font-mono-tabular font-semibold text-slate-900">
-              {formatRupiah(settings.weeklyFee * settings.activeWeeks)}
+              {formatRupiah(resolveTargetKasAmount(settings))}
             </span>
           </p>
         </div>

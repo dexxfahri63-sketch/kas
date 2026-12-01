@@ -48,11 +48,35 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
+export type TargetKasSettingsInput = Partial<
+  Pick<KasSettings, 'targetAmount' | 'weeklyFee' | 'activeWeeks'>
+>;
+
+export function resolveTargetKasAmount(settings?: TargetKasSettingsInput | null): number {
+  if (!settings) return 40000;
+  if (
+    typeof settings.targetAmount === 'number' &&
+    Number.isFinite(settings.targetAmount) &&
+    settings.targetAmount >= 0
+  ) {
+    return Math.round(settings.targetAmount);
+  }
+  if (
+    typeof settings.weeklyFee === 'number' &&
+    typeof settings.activeWeeks === 'number' &&
+    Number.isFinite(settings.weeklyFee) &&
+    Number.isFinite(settings.activeWeeks)
+  ) {
+    return Math.max(0, Math.round(settings.weeklyFee * settings.activeWeeks));
+  }
+  return 40000;
+}
+
 export function calculateStudentMetrics(
   student: Student,
-  settings: Pick<KasSettings, 'activeWeeks' | 'weeklyFee'>
+  settings: TargetKasSettingsInput
 ): StudentMetrics {
-  const targetAmount = Math.max(0, Math.round(settings.activeWeeks * settings.weeklyFee));
+  const targetAmount = resolveTargetKasAmount(settings);
   const sortedPayments = [...(student.payments || [])].sort((a, b) =>
     b.date.localeCompare(a.date)
   );
@@ -88,7 +112,7 @@ export function calculateStudentMetrics(
 export function calculateDashboardSummary(
   students: Student[],
   transactions: Transaction[],
-  settings: Pick<KasSettings, 'activeWeeks' | 'weeklyFee'>
+  settings: TargetKasSettingsInput
 ): DashboardSummary {
   const totalIncome = transactions
     .filter((t) => t.type === 'income')
@@ -157,7 +181,7 @@ export function buildBalanceHistorySeries(transactions: Transaction[]): BalanceH
 
 export function filterAndSortStudents(
   students: Student[],
-  settings: Pick<KasSettings, 'activeWeeks' | 'weeklyFee'>,
+  settings: TargetKasSettingsInput,
   searchQuery: string,
   statusFilter: StudentFilterStatus,
   sortBy: StudentSortOption
@@ -375,7 +399,7 @@ export function generateStudentCsv(students: Student[], settings: KasSettings): 
     'Jumlah Setoran',
     'Setoran Terakhir',
     'Total Terbayar (Rp)',
-    'Target Iuran (Rp)',
+    'Target Uang Kas (Rp)',
     'Tunggakan (Rp)',
     'Status',
     'Rincian Riwayat Setoran',

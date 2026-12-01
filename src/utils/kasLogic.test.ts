@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SEED_KAS_DATA } from '../data/seedData';
+import { KasData } from '../types/kas';
 import {
   addManualStudentPayment,
   buildBalanceHistorySeries,
@@ -14,8 +15,67 @@ import {
   generateTransactionsCsv,
   normalizeInstagramUrl,
   removeStudentPayment,
+  resolveTargetKasAmount,
 } from './kasLogic';
 import { classifyLuminance, computeAverageLuminance } from './imageLuminance';
+import { formatFriendlyFirestoreError } from './firestoreErrors';
+
+const FIXTURE_KAS_DATA: KasData = {
+  settings: {
+    ...SEED_KAS_DATA.settings,
+    targetAmount: 40000,
+  },
+  students: [
+    {
+      id: 'stu-01',
+      absen: 1,
+      name: 'Ainiyah Faidah Azmi',
+      payments: [
+        { id: 'pay-01a', date: '2026-10-05', amount: 20000, note: 'Tahap 1' },
+        { id: 'pay-01b', date: '2026-11-02', amount: 20000, note: 'Pelunasan' },
+      ],
+    },
+    {
+      id: 'stu-02',
+      absen: 2,
+      name: 'Ajeng Shalsya Febrianti',
+      payments: [{ id: 'pay-02a', date: '2026-10-12', amount: 25000, note: 'Cicilan' }],
+    },
+    {
+      id: 'stu-03',
+      absen: 3,
+      name: 'Anhar Prastyo',
+      payments: [],
+    },
+  ],
+  transactions: [
+    {
+      id: 'trx-i1',
+      date: '2026-10-05',
+      type: 'income',
+      category: 'Iuran Kas',
+      description: 'Setoran Tahap 1',
+      amount: 100000,
+    },
+    {
+      id: 'trx-e1',
+      date: '2026-10-08',
+      type: 'expense',
+      category: 'Alat Tulis',
+      description: 'Beli Spidol & Penghapus',
+      amount: 35000,
+    },
+    {
+      id: 'trx-i2',
+      date: '2026-11-02',
+      type: 'income',
+      category: 'Dana Kelas',
+      description: 'Hadiah Lomba',
+      amount: 50000,
+    },
+  ],
+  updatedAt: '2026-12-01T00:00:00.000Z',
+};
 
 test('formatRupiah formats positive and negative IDR values cleanly', () => {
   assert.equal(formatRupiah(5000), 'Rp 5.000');
@@ -24,120 +84,140 @@ test('formatRupiah formats positive and negative IDR values cleanly', () => {
   assert.equal(formatRupiah(0), 'Rp 0');
 });
 
-test('calculateStudentMetrics computes manual payments, due, and status accurately', () => {
-  const settings = { activeWeeks: 8, weeklyFee: 5000 }; // target = 40.000
+test('SEED_KAS_DATA contains 33 unique real class members with sequential absen', () => {
+  assert.equal(SEED_KAS_DATA.students.length, 33);
+  assert.equal(SEED_KAS_DATA.students[0].name, 'Ainiyah Faidah Azmi');
+  assert.equal(SEED_KAS_DATA.students[32].name, 'Wardatul Zanna Lubis');
 
-  const fullPaid = calculateStudentMetrics(
-    {
-      id: '1',
-      absen: 1,
-      name: 'A',
-      payments: [
-        { id: 'p1', date: '2026-10-05', amount: 25000 },
-        { id: 'p2', date: '2026-11-02', amount: 15000 },
-      ],
-    },
-    settings
+  const names = SEED_KAS_DATA.students.map((s) => s.name.toLowerCase());
+  assert.equal(new Set(names).size, 33);
+  assert.equal(
+    names.filter((n) => n === 'muhammad arif raja damanik').length,
+    1
   );
+  SEED_KAS_DATA.students.forEach((student, idx) => {
+    assert.equal(student.absen, idx + 1);
+  });
+});
+
+test('resolveTargetKasAmount prefers manual targetAmount and falls back to legacy fields', () => {
+  assert.equal(resolveTargetKasAmount({ targetAmount: 75000 }), 75000);
+  assert.equal(resolveTargetKasAmount({ targetAmount: 0 }), 0);
+  assert.equal(resolveTargetKasAmount({ weeklyFee: 3000, activeWeeks: 52 }), 156000);
+  assert.equal(resolveTargetKasAmount({}), 40000);
+});
+
+test('calculateStudentMetrics computes manual payments, due, and status accurately', () => {
+  const settings = { targetAmount: 40000 };
+
+  const fullPaid = calculateStudentMetrics(FIXTURE_KAS_DATA.students[0], settings);
   assert.equal(fullPaid.totalPaid, 40000);
+  assert.equal(fullPaid.targetAmount, 40000);
   assert.equal(fullPaid.totalDue, 0);
   assert.equal(fullPaid.status, 'lunas');
   assert.equal(fullPaid.lastPaymentDate, '2026-11-02');
 
-  const partial = calculateStudentMetrics(
-    {
-      id: '2',
-      absen: 2,
-      name: 'B',
-      payments: [{ id: 'p3', date: '2026-10-12', amount: 17500 }],
-    },
-    settings
-  );
-  assert.equal(partial.totalPaid, 17500);
-  assert.equal(partial.totalDue, 22500);
+  const partial = calculateStudentMetrics(FIXTURE_KAS_DATA.students[1], settings);
+  assert.equal(partial.totalPaid, 25000);
+  assert.equal(partial.totalDue, 15000);
   assert.equal(partial.status, 'sebagian');
   assert.equal(partial.statusLabel, 'Sebagian');
 
-  const unpaid = calculateStudentMetrics(
-    { id: '3', absen: 3, name: 'C', payments: [] },
-    settings
-  );
+  const unpaid = calculateStudentMetrics(FIXTURE_KAS_DATA.students[2], settings);
   assert.equal(unpaid.status, 'belum');
   assert.equal(unpaid.totalDue, 40000);
   assert.equal(unpaid.lastPaymentDate, null);
 });
 
-test('seed data reconciles income, expenses, and balance', () => {
+test('dashboard summary reconciles income, expenses, and balance', () => {
   const summary = calculateDashboardSummary(
-    SEED_KAS_DATA.students,
-    SEED_KAS_DATA.transactions,
-    SEED_KAS_DATA.settings
+    FIXTURE_KAS_DATA.students,
+    FIXTURE_KAS_DATA.transactions,
+    FIXTURE_KAS_DATA.settings
   );
 
-  assert.equal(summary.totalStudentsCount, 18);
-  assert.equal(summary.paidStudentsCount, 8);
-  assert.equal(summary.totalIncome, 675000);
-  assert.equal(summary.totalExpense, 285000);
-  assert.equal(summary.totalBalance, 390000);
-  assert.equal(summary.paidPercentage, 44);
+  assert.equal(summary.totalStudentsCount, 3);
+  assert.equal(summary.paidStudentsCount, 1);
+  assert.equal(summary.totalIncome, 150000);
+  assert.equal(summary.totalExpense, 35000);
+  assert.equal(summary.totalBalance, 115000);
+  assert.equal(summary.paidPercentage, 33);
+
+  const afterPurchase = calculateDashboardSummary(
+    FIXTURE_KAS_DATA.students,
+    [
+      ...FIXTURE_KAS_DATA.transactions,
+      {
+        id: 'trx-exp-test',
+        date: '2026-12-01',
+        type: 'expense',
+        category: 'Alat Tulis',
+        description: 'Beli spidol dan penghapus',
+        amount: 25000,
+      },
+    ],
+    FIXTURE_KAS_DATA.settings
+  );
+  assert.equal(afterPurchase.totalExpense, 60000);
+  assert.equal(afterPurchase.totalBalance, 90000);
 });
 
 test('buildBalanceHistorySeries produces accurate cumulative balance points', () => {
-  const series = buildBalanceHistorySeries(SEED_KAS_DATA.transactions);
-  assert.equal(series.length, SEED_KAS_DATA.transactions.length);
-  assert.equal(series[0].balance, 135000);
+  const series = buildBalanceHistorySeries(FIXTURE_KAS_DATA.transactions);
+  assert.equal(series.length, 3);
+  assert.equal(series[0].balance, 100000);
   assert.equal(series[1].delta, -35000);
-  assert.equal(series[1].balance, 100000);
-  assert.equal(series[series.length - 1].balance, 390000);
+  assert.equal(series[1].balance, 65000);
+  assert.equal(series[2].balance, 115000);
 });
 
 test('filterAndSortStudents supports search, status filter, and sort order', () => {
   const unpaidOnly = filterAndSortStudents(
-    SEED_KAS_DATA.students,
-    SEED_KAS_DATA.settings,
+    FIXTURE_KAS_DATA.students,
+    FIXTURE_KAS_DATA.settings,
     '',
     'unpaid',
     'name'
   );
-  assert.equal(unpaidOnly.length, 10);
-  assert.equal(unpaidOnly[0].name, 'Alya Putri Ramadhani');
+  assert.equal(unpaidOnly.length, 2);
+  assert.equal(unpaidOnly[0].name, 'Ajeng Shalsya Febrianti');
 
   const searchResult = filterAndSortStudents(
-    SEED_KAS_DATA.students,
-    SEED_KAS_DATA.settings,
-    'joko',
+    FIXTURE_KAS_DATA.students,
+    FIXTURE_KAS_DATA.settings,
+    'anhar',
     'all',
     'absen'
   );
   assert.equal(searchResult.length, 1);
-  assert.equal(searchResult[0].absen, 11);
+  assert.equal(searchResult[0].absen, 3);
 
   const sortedByStatus = filterAndSortStudents(
-    SEED_KAS_DATA.students,
-    SEED_KAS_DATA.settings,
+    FIXTURE_KAS_DATA.students,
+    FIXTURE_KAS_DATA.settings,
     '',
     'all',
     'status'
   );
-  assert.equal(sortedByStatus[0].name, 'Joko Susilo');
+  assert.equal(sortedByStatus[0].name, 'Anhar Prastyo');
 });
 
 test('addManualStudentPayment and removeStudentPayment sync balances and transactions', () => {
   const initialSummary = calculateDashboardSummary(
-    SEED_KAS_DATA.students,
-    SEED_KAS_DATA.transactions,
-    SEED_KAS_DATA.settings
+    FIXTURE_KAS_DATA.students,
+    FIXTURE_KAS_DATA.transactions,
+    FIXTURE_KAS_DATA.settings
   );
 
-  const afterAdd = addManualStudentPayment(SEED_KAS_DATA, 'stu-11', {
+  const afterAdd = addManualStudentPayment(FIXTURE_KAS_DATA, 'stu-03', {
     amount: 12000,
     date: '2026-11-29',
-    note: 'Pindahan buku kas',
+    note: 'Setoran tunai',
   });
 
-  const jokoAfterAdd = afterAdd.students.find((s) => s.id === 'stu-11')!;
-  assert.equal(jokoAfterAdd.payments.length, 1);
-  assert.equal(jokoAfterAdd.payments[0].amount, 12000);
+  const anharAfterAdd = afterAdd.students.find((s) => s.id === 'stu-03')!;
+  assert.equal(anharAfterAdd.payments.length, 1);
+  assert.equal(anharAfterAdd.payments[0].amount, 12000);
 
   const afterAddSummary = calculateDashboardSummary(
     afterAdd.students,
@@ -147,8 +227,7 @@ test('addManualStudentPayment and removeStudentPayment sync balances and transac
   assert.equal(afterAddSummary.totalIncome, initialSummary.totalIncome + 12000);
   assert.equal(afterAddSummary.totalBalance, initialSummary.totalBalance + 12000);
 
-  // Remove the newly added payment -> returns cleanly to initial balance
-  const afterRemove = removeStudentPayment(afterAdd, 'stu-11', jokoAfterAdd.payments[0].id);
+  const afterRemove = removeStudentPayment(afterAdd, 'stu-03', anharAfterAdd.payments[0].id);
   const afterRemoveSummary = calculateDashboardSummary(
     afterRemove.students,
     afterRemove.transactions,
@@ -169,14 +248,14 @@ test('Instagram URL and handle helpers normalize inputs', () => {
 });
 
 test('CSV and transaction filters work cleanly', () => {
-  const expenses = filterTransactions(SEED_KAS_DATA.transactions, 'expense');
-  assert.equal(expenses.length, 5);
+  const expenses = filterTransactions(FIXTURE_KAS_DATA.transactions, 'expense');
+  assert.equal(expenses.length, 1);
 
-  const studentCsv = generateStudentCsv(SEED_KAS_DATA.students, SEED_KAS_DATA.settings);
+  const studentCsv = generateStudentCsv(FIXTURE_KAS_DATA.students, FIXTURE_KAS_DATA.settings);
   assert.equal(studentCsv.includes('Rincian Riwayat Setoran'), true);
-  assert.equal(studentCsv.includes('Aditya Pratama'), true);
+  assert.equal(studentCsv.includes('Ainiyah Faidah Azmi'), true);
 
-  const trxCsv = generateTransactionsCsv(SEED_KAS_DATA.transactions);
+  const trxCsv = generateTransactionsCsv(FIXTURE_KAS_DATA.transactions);
   assert.equal(trxCsv.includes('Tanggal,Jenis,Kategori,Keterangan,Nominal (Rp)'), true);
 });
 
@@ -189,4 +268,27 @@ test('image luminance classifier picks dark text for bright photos and light tex
 
   assert.equal(classifyLuminance(brightLuma), 'on-light-photo');
   assert.equal(classifyLuminance(darkLuma), 'on-dark-photo');
+});
+
+test('formatFriendlyFirestoreError returns accurate Indonesian guidance for service/rule/offline states', () => {
+  const serviceMsg = formatFriendlyFirestoreError(new Error('Permission denied on the service.'));
+  assert.equal(serviceMsg.includes('belum aktif'), true);
+  assert.equal(serviceMsg.includes('kass-84071'), true);
+
+  const rtdbPermissionMsg = formatFriendlyFirestoreError(new Error('Permission denied'));
+  assert.equal(rtdbPermissionMsg.includes('Realtime Database'), true);
+  assert.equal(rtdbPermissionMsg.includes('Rules'), true);
+
+  const rulesMsg = formatFriendlyFirestoreError(new Error('Missing or insufficient permissions.'));
+  assert.equal(rulesMsg.includes('Security Rules'), true);
+
+  const missingDbMsg = formatFriendlyFirestoreError(
+    new Error('The database (default) does not exist for project kass-84071')
+  );
+  assert.equal(missingDbMsg.includes('belum dibuat'), true);
+
+  const offlineMsg = formatFriendlyFirestoreError(
+    new Error('Failed to get document because the client is offline.')
+  );
+  assert.equal(offlineMsg.includes('tidak tersedia'), true);
 });

@@ -3,6 +3,7 @@ import { CheckCircle2, Image as ImageIcon, RotateCcw, Save, Trash2, Upload } fro
 import { DEFAULT_GALLERY_PHOTO_URL, DEFAULT_WATERMARK_PHOTO_URL } from '../../data/seedData';
 import { KasSettings } from '../../types/kas';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
+import { formatRupiah, resolveTargetKasAmount } from '../../utils/kasLogic';
 import { DepartmentLogo, SchoolLogo } from '../BrandLogos';
 import { ConfirmDialog } from '../ConfirmDialog';
 
@@ -25,9 +26,9 @@ export function AdminSettingsTab({
   const [developerName, setDeveloperName] = useState(settings.developerName);
   const [developerInstagram, setDeveloperInstagram] = useState(settings.developerInstagram);
 
-  const [weeklyFee, setWeeklyFee] = useState(String(settings.weeklyFee));
-  const [activeWeeks, setActiveWeeks] = useState(String(settings.activeWeeks));
-  const [periodLabel, setPeriodLabel] = useState(settings.periodLabel);
+  const [targetAmount, setTargetAmount] = useState(
+    String(resolveTargetKasAmount(settings))
+  );
   const [announcement, setAnnouncement] = useState(settings.announcement);
   const [autoSyncTransaction, setAutoSyncTransaction] = useState(settings.autoSyncTransaction);
 
@@ -52,9 +53,7 @@ export function AdminSettingsTab({
     setTreasurerName(settings.treasurerName);
     setDeveloperName(settings.developerName);
     setDeveloperInstagram(settings.developerInstagram);
-    setWeeklyFee(String(settings.weeklyFee));
-    setActiveWeeks(String(settings.activeWeeks));
-    setPeriodLabel(settings.periodLabel);
+    setTargetAmount(String(resolveTargetKasAmount(settings)));
     setAnnouncement(settings.announcement);
     setAutoSyncTransaction(settings.autoSyncTransaction);
     setSchoolLogoUrl(settings.schoolLogoUrl);
@@ -86,19 +85,14 @@ export function AdminSettingsTab({
     setError('');
     setSavedNotice(false);
 
-    const parsedFee = Number(weeklyFee);
-    const parsedWeeks = Number(activeWeeks);
+    const parsedTarget = Number(targetAmount);
 
     if (!className.trim()) {
       setError('Nama kelas wajib diisi.');
       return;
     }
-    if (!Number.isFinite(parsedFee) || parsedFee <= 0) {
-      setError('Nominal kas referensi per periode harus lebih dari Rp 0.');
-      return;
-    }
-    if (!Number.isInteger(parsedWeeks) || parsedWeeks < 1 || parsedWeeks > 52) {
-      setError('Jumlah periode aktif harus antara 1 sampai 52.');
+    if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
+      setError('Target uang kas per siswa harus lebih dari Rp 0.');
       return;
     }
 
@@ -123,9 +117,7 @@ export function AdminSettingsTab({
       treasurerName: treasurerName.trim() || 'Bendahara Kelas',
       developerName: developerName.trim() || 'Fahri Alzibbran',
       developerInstagram: developerInstagram.trim() || 'fahrialzibbran',
-      weeklyFee: Math.round(parsedFee),
-      activeWeeks: parsedWeeks,
-      periodLabel: periodLabel.trim() || 'Minggu',
+      targetAmount: Math.round(parsedTarget),
       announcement: announcement.trim(),
       autoSyncTransaction,
       adminPin: finalPin,
@@ -242,57 +234,28 @@ export function AdminSettingsTab({
 
           <div>
             <label
-              htmlFor="setting-period-label"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              htmlFor="setting-target-amount"
+              className="block text-xs font-semibold text-slate-700"
             >
-              Label Periode
-            </label>
-            <select
-              id="setting-period-label"
-              value={periodLabel}
-              onChange={(e) => setPeriodLabel(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="Minggu">Minggu</option>
-              <option value="Bulan">Bulan</option>
-              <option value="Pertemuan">Pertemuan</option>
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="setting-fee"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              Iuran Referensi per Periode (Rp)
+              Target Uang Kas per Siswa (Rp)
             </label>
             <input
-              id="setting-fee"
+              id="setting-target-amount"
               type="number"
               min={1}
               step={1}
-              value={weeklyFee}
-              onChange={(e) => setWeeklyFee(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-mono-tabular text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              value={targetAmount}
+              onChange={(e) => setTargetAmount(e.target.value)}
+              placeholder="Contoh: 50000"
+              className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-mono-tabular text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
             />
-          </div>
-
-          <div>
-            <label
-              htmlFor="setting-weeks"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              Jumlah Periode Target (1–52)
-            </label>
-            <input
-              id="setting-weeks"
-              type="number"
-              min={1}
-              max={52}
-              value={activeWeeks}
-              onChange={(e) => setActiveWeeks(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-mono-tabular text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Isi nominal target kas secara manual (Preview:{' '}
+              <strong className="font-mono-tabular text-emerald-700">
+                {formatRupiah(Number(targetAmount) || 0)}
+              </strong>
+              )
+            </p>
           </div>
         </div>
 
@@ -438,7 +401,7 @@ export function AdminSettingsTab({
                     type="file"
                     accept="image/*"
                     className="sr-only"
-                    onChange={(e) => handleFileUpload(e, 1440, setGalleryPhotoUrl)}
+                    onChange={(e) => handleFileUpload(e, 1200, setGalleryPhotoUrl)}
                   />
                 </label>
                 <input
@@ -502,7 +465,7 @@ export function AdminSettingsTab({
                     type="file"
                     accept="image/*"
                     className="sr-only"
-                    onChange={(e) => handleFileUpload(e, 1440, setWatermarkPhotoUrl)}
+                    onChange={(e) => handleFileUpload(e, 1200, setWatermarkPhotoUrl)}
                   />
                 </label>
                 <input

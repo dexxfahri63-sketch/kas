@@ -45,9 +45,10 @@ export interface KasSettings {
   treasurerName: string;
   developerName: string;
   developerInstagram: string;
-  weeklyFee: number;
-  activeWeeks: number;
-  periodLabel: string;
+  targetAmount: number;
+  weeklyFee?: number;
+  activeWeeks?: number;
+  periodLabel?: string;
   announcement: string;
   autoSyncTransaction: boolean;
   adminPin: string;

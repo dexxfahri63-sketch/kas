@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Receipt, Settings, Users } from 'lucide-react';
+import { Receipt, Settings, ShoppingBag, Users } from 'lucide-react';
 import { DashboardSummary, KasData, KasSettings, TransactionType } from '../../types/kas';
 import { FinancialOverviewSection } from '../FinancialOverviewSection';
 import { WordRevealTitle } from '../WordRevealTitle';
 import { AdminStudentsTab } from './AdminStudentsTab';
+import { AdminExpensesTab } from './AdminExpensesTab';
 import { AdminTransactionsTab } from './AdminTransactionsTab';
 import { AdminSettingsTab } from './AdminSettingsTab';
 
-type AdminTab = 'students' | 'transactions' | 'settings';
+type AdminTab = 'students' | 'expenses' | 'transactions' | 'settings';
 
 interface AdminDashboardProps {
   data: KasData;
@@ -68,7 +69,7 @@ export function AdminDashboard({
           <WordRevealTitle
             as="h1"
             text="Manajemen Uang Kas"
-            className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+            className="mt-1 text-2xl font-bold tracking-tight text-slate-900"
           />
         </div>
       </div>
@@ -80,7 +81,7 @@ export function AdminDashboard({
       <div
         role="tablist"
         aria-label="Menu panel admin"
-        className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-white/95 p-1.5 backdrop-blur-xs sm:inline-flex dark:border-slate-800 dark:bg-slate-900/95"
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-white/95 p-1.5 backdrop-blur-xs sm:inline-flex"
       >
         <button
           type="button"
@@ -89,8 +90,8 @@ export function AdminDashboard({
           onClick={() => setActiveTab('students')}
           className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap min-h-[42px] ${
             activeTab === 'students'
-              ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+              ? 'bg-slate-900 text-white'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
           <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -100,12 +101,27 @@ export function AdminDashboard({
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'expenses'}
+          onClick={() => setActiveTab('expenses')}
+          className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap min-h-[42px] ${
+            activeTab === 'expenses'
+              ? 'bg-red-600 text-white'
+              : 'text-slate-600 hover:bg-red-50 hover:text-red-700'
+          }`}
+        >
+          <ShoppingBag className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">Pengeluaran</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'transactions'}
           onClick={() => setActiveTab('transactions')}
           className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap min-h-[42px] ${
             activeTab === 'transactions'
-              ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+              ? 'bg-slate-900 text-white'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
           <Receipt className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -119,8 +135,8 @@ export function AdminDashboard({
           onClick={() => setActiveTab('settings')}
           className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap min-h-[42px] ${
             activeTab === 'settings'
-              ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+              ? 'bg-slate-900 text-white'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
           }`}
         >
           <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -138,6 +154,17 @@ export function AdminDashboard({
           onAddStudent={onAddStudent}
           onEditStudent={onEditStudent}
           onDeleteStudent={onDeleteStudent}
+        />
+      )}
+
+      {activeTab === 'expenses' && (
+        <AdminExpensesTab
+          transactions={data.transactions}
+          currentBalance={summary.totalBalance}
+          totalExpense={summary.totalExpense}
+          onAddTransaction={onAddTransaction}
+          onEditTransaction={onEditTransaction}
+          onDeleteTransaction={onDeleteTransaction}
         />
       )}
 

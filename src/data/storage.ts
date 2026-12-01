@@ -1,5 +1,6 @@
 import { SEED_KAS_DATA } from './seedData';
 import { KasData, Student } from '../types/kas';
+import { resolveTargetKasAmount } from '../utils/kasLogic';
 
 const STORAGE_KEY = 'kaskelas_data_v2';
 const LEGACY_STORAGE_KEY = 'kaskelas_data_v1';
@@ -91,9 +92,11 @@ export const localKasRepository: KasRepository = {
           ? rawWatermark
           : SEED_KAS_DATA.settings.watermarkPhotoUrl;
 
+      const resolvedTarget = resolveTargetKasAmount(parsed.settings);
       const mergedSettings = {
         ...SEED_KAS_DATA.settings,
         ...parsed.settings,
+        targetAmount: resolvedTarget,
         galleryPhotoUrl: normalizedGallery,
         watermarkPhotoUrl: normalizedWatermark,
         watermarkOpacity: needsDualPhotoMigration
@@ -102,7 +105,7 @@ export const localKasRepository: KasRepository = {
         watermarkTextMode: parsed.settings.watermarkTextMode || 'auto',
       };
       const migratedStudents = (parsed.students as unknown as Record<string, unknown>[]).map((s) =>
-        migrateLegacyStudent(s, mergedSettings.weeklyFee)
+        migrateLegacyStudent(s, mergedSettings.weeklyFee || 5000)
       );
 
       const normalized: KasData = {
