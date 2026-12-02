@@ -26,6 +26,7 @@ import {
   TransactionType,
 } from './types/kas';
 import { formatFriendlyFirestoreError } from './utils/firestoreErrors';
+import { syncDocumentFavicon } from './utils/faviconSync';
 import {
   buildCredentialFingerprint,
   isSafeImageDataOrUrl,
@@ -145,15 +146,35 @@ export default function App() {
   const showDevelopDashboard = activeRoute === 'develop' && isDevelopAuthenticated;
   const showAdminDashboard = activeRoute === 'admin' && isAdminAuthenticated;
   const isProtectedDashboardVisible = showAdminDashboard || showDevelopDashboard;
+  const isPortalAuthGateVisible =
+    (activeRoute === 'admin' && !isAdminAuthenticated) ||
+    (activeRoute === 'develop' && !isDevelopAuthenticated);
 
   const hasWatermark =
     Boolean(data.settings.watermarkPhotoUrl?.trim()) && (data.settings.watermarkOpacity ?? 0) > 0;
 
-  const { scrollToTarget } = useLenisScroll(`${isProtectedDashboardVisible}-${hasWatermark}`);
+  const isLoginModalVisible =
+    isPortalAuthGateVisible ||
+    (isLoginModalOpen &&
+      !(loginTargetPortal === 'develop' ? isDevelopAuthenticated : isAdminAuthenticated));
+
+  const isOverlayModalLocked =
+    (!isProtectedDashboardVisible && !isPortalAuthGateVisible && isPhotoFocusMode) ||
+    (isLoginModalVisible && activeRoute === 'public');
+
+  const { scrollToTarget, scrollToTopImmediate } = useLenisScroll({
+    refreshKey: `${activeRoute}-${isProtectedDashboardVisible}-${isPortalAuthGateVisible}-${hasWatermark}`,
+    resetKey: `${activeRoute}-${isProtectedDashboardVisible}-${isPortalAuthGateVisible}`,
+    locked: isOverlayModalLocked,
+  });
 
   useEffect(() => {
     document.documentElement.classList.remove('dark');
   }, []);
+
+  useEffect(() => {
+    return syncDocumentFavicon(data.settings.departmentLogoUrl);
+  }, [data.settings.departmentLogoUrl]);
 
   useEffect(() => {
     if (!isPhotoFocusMode) return;
@@ -258,21 +279,33 @@ export default function App() {
     [data.students, data.transactions, data.settings, selectedWeekRange]
   );
 
-  const navigateTo = useCallback((path: '/' | '/admin' | '/develop') => {
-    if (window.location.pathname !== path) {
-      window.history.pushState({}, '', path);
-    }
-    setActiveRoute(path === '/develop' ? 'develop' : path === '/admin' ? 'admin' : 'public');
-  }, []);
+  const navigateTo = useCallback(
+    (path: '/' | '/admin' | '/develop') => {
+      const nextRoute: AppRoute =
+        path === '/develop' ? 'develop' : path === '/admin' ? 'admin' : 'public';
+      setIsPhotoFocusMode(false);
+      if (window.location.pathname !== path) {
+        window.history.pushState({}, '', path);
+      }
+      if (nextRoute === 'public') {
+        setIsLoginModalOpen(false);
+      } else {
+        setLoginTargetPortal(nextRoute);
+        if (
+          (nextRoute === 'admin' && !isAdminAuthenticated) ||
+          (nextRoute === 'develop' && !isDevelopAuthenticated)
+        ) {
+          setIsLoginModalOpen(true);
+        }
+      }
+      setActiveRoute(nextRoute);
+      scrollToTopImmediate();
+    },
+    [isAdminAuthenticated, isDevelopAuthenticated, scrollToTopImmediate]
+  );
 
   const handleSecretAdminTrigger = () => {
-    setIsPhotoFocusMode(false);
-    if (isAdminAuthenticated) {
-      navigateTo('/admin');
-    } else {
-      setLoginTargetPortal('admin');
-      setIsLoginModalOpen(true);
-    }
+    navigateTo('/admin');
   };
 
   const handleLoginSuccess = () => {
@@ -605,10 +638,6 @@ export default function App() {
       ? resolveDevelopPinCredential(data.settings)
       : resolveAdminPinCredential(data.settings);
 
-  const isLoginModalVisible =
-    isLoginModalOpen &&
-    !(loginTargetPortal === 'develop' ? isDevelopAuthenticated : isAdminAuthenticated);
-
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -623,12 +652,10 @@ export default function App() {
         />
 
         <Navbar
+          activeRoute={activeRoute}
           isAdminView={isProtectedDashboardVisible}
           panelLabel={showDevelopDashboard ? 'Mode Develop' : 'Panel Admin'}
-          onNavigatePublic={() => {
-            setIsPhotoFocusMode(false);
-            navigateTo('/');
-          }}
+          onNavigatePublic={() => navigateTo('/')}
           onLogoutAdmin={handleLogoutProtectedSession}
           onSecretAdminTrigger={handleSecretAdminTrigger}
           onAnchorNavigate={handleAnchorNavigate}
@@ -683,6 +710,20 @@ export default function App() {
               onEditTransaction={handleEditTransaction}
               onDeleteTransaction={handleDeleteTransaction}
             />
+          ) : isPortalAuthGateVisible ? (
+            <AdminLoginModal
+              variant="page"
+              isOpen={true}
+              targetPortal={activeRoute === 'develop' ? 'develop' : 'admin'}
+              expectedPin={
+                activeRoute === 'develop'
+                  ? resolveDevelopPinCredential(data.settings)
+                  : resolveAdminPinCredential(data.settings)
+              }
+              onRecordAttempt={handleRecordSecurityAttempt}
+              onSuccess={handleLoginSuccess}
+              onClose={handleCloseLoginModal}
+            />
           ) : (
             <div data-testid="public-content-wrapper" className="space-y-8 sm:space-y-10">
               <PrintReportHeader settings={data.settings} />
@@ -722,12 +763,17 @@ export default function App() {
           )}
         </main>
 
-        {!isProtectedDashboardVisible && (
-          <Footer settings={data.settings} hasWatermark={hasWatermark} />
+        {!isProtectedDashboardVisible && !isPortalAuthGateVisible && (
+          <Footer
+            settings={data.settings}
+            hasWatermark={hasWatermark}
+            onSecretDevelopTrigger={() => navigateTo('/develop')}
+          />
         )}
 
         {/* Crisp Full-Class Gallery Lightbox (View-Only on Public Page) */}
         {!isProtectedDashboardVisible &&
+          !isPortalAuthGateVisible &&
           isPhotoFocusMode &&
           isSafeImageDataOrUrl(data.settings.galleryPhotoUrl) && (
             <div
@@ -735,8 +781,9 @@ export default function App() {
               aria-modal="true"
               aria-label={`Galeri Foto Sekelas ${data.settings.className}`}
               data-testid="photo-focus-modal"
+              data-lenis-prevent
               onClick={() => setIsPhotoFocusMode(false)}
-              className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 sm:p-8"
+              className="no-print fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-slate-950/90 p-4 sm:p-8"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -772,14 +819,16 @@ export default function App() {
             </div>
           )}
 
-        <AdminLoginModal
-          isOpen={isLoginModalVisible}
-          targetPortal={loginTargetPortal}
-          expectedPin={activeExpectedPin}
-          onRecordAttempt={handleRecordSecurityAttempt}
-          onSuccess={handleLoginSuccess}
-          onClose={handleCloseLoginModal}
-        />
+        {!isPortalAuthGateVisible && (
+          <AdminLoginModal
+            isOpen={isLoginModalVisible}
+            targetPortal={loginTargetPortal}
+            expectedPin={activeExpectedPin}
+            onRecordAttempt={handleRecordSecurityAttempt}
+            onSuccess={handleLoginSuccess}
+            onClose={handleCloseLoginModal}
+          />
+        )}
       </div>
     </MotionConfig>
   );

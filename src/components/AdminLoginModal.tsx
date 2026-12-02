@@ -51,6 +51,7 @@ interface AdminLoginModalProps {
   isOpen: boolean;
   targetPortal: AdminPortalTarget;
   expectedPin: string;
+  variant?: 'modal' | 'page';
   onRecordAttempt: (log: AdminLoginAttemptLog) => void;
   onSuccess: () => void;
   onClose: () => void;
@@ -156,6 +157,7 @@ export function AdminLoginModal({
   isOpen,
   targetPortal,
   expectedPin,
+  variant = 'modal',
   onRecordAttempt,
   onSuccess,
   onClose,
@@ -683,16 +685,17 @@ export function AdminLoginModal({
   };
 
   const portalTitle = isDevelopPortal ? 'Dashboard Develop' : 'Panel Pengelola Kas';
+  const isPageVariant = variant === 'page';
 
-  return (
+  const cardElement = (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="admin-login-title"
-      data-testid="admin-login-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+      data-lenis-prevent={!isPageVariant ? true : undefined}
+      className={
+        isPageVariant
+          ? 'w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-lg backdrop-blur-xs'
+          : 'my-auto w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white shadow-2xl'
+      }
     >
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
           <div className="flex items-center gap-3">
@@ -761,7 +764,7 @@ export function AdminLoginModal({
           </div>
         </div>
 
-        <div className="p-6">
+        <div className="p-4 sm:p-5">
           {step === 'pin' ? (
             <form onSubmit={handlePinSubmit} className="space-y-4">
               {/* Google Account Detection */}
@@ -897,9 +900,9 @@ export function AdminLoginModal({
               </div>
             </form>
           ) : (
-            <div className="space-y-4" data-testid="admin-face-id-step">
+            <div className="space-y-3" data-testid="admin-face-id-step">
               {/* Live Biometric Camera Viewport */}
-              <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 aspect-[4/3]">
+              <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 aspect-[16/10] max-h-[250px] w-full">
                 <video
                   ref={videoRef}
                   autoPlay
@@ -1057,6 +1060,30 @@ export function AdminLoginModal({
           )}
         </div>
       </div>
+  );
+
+  if (isPageVariant) {
+    return (
+      <section
+        aria-labelledby="admin-login-title"
+        data-testid="admin-login-modal"
+        className="flex min-h-[calc(100dvh-10rem)] w-full flex-col items-center justify-center py-2 sm:py-6"
+      >
+        {cardElement}
+      </section>
+    );
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="admin-login-title"
+      data-testid="admin-login-modal"
+      data-lenis-prevent
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-slate-950/70 p-3 backdrop-blur-xs sm:items-center sm:p-4"
+    >
+      {cardElement}
     </div>
   );
 }

@@ -441,7 +441,7 @@ export function AdminSettingsTab({
                     Logo Jurusan / Kelas
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Tekan 3x untuk buka Admin
+                    Tampil di navbar & ikon tab browser · Tekan 5x untuk buka Admin
                   </p>
                 </div>
               </div>

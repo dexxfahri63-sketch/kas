@@ -1,15 +1,32 @@
+import { useRef } from 'react';
 import { Instagram } from 'lucide-react';
 import { KasSettings } from '../types/kas';
 import { formatInstagramHandle, normalizeInstagramUrl } from '../utils/kasLogic';
+import { registerMultiTap } from '../utils/multiTapTrigger';
 
 interface FooterProps {
   settings: KasSettings;
   hasWatermark?: boolean;
+  onSecretDevelopTrigger?: () => void;
 }
 
-export function Footer({ settings, hasWatermark = false }: FooterProps) {
+export function Footer({
+  settings,
+  hasWatermark = false,
+  onSecretDevelopTrigger,
+}: FooterProps) {
+  const tapTimesRef = useRef<number[]>([]);
   const igUrl = normalizeInstagramUrl(settings.developerInstagram);
   const igHandle = formatInstagramHandle(settings.developerInstagram);
+
+  const handleSchoolNameClick = () => {
+    if (!onSecretDevelopTrigger) return;
+    const { triggered, nextTimestamps } = registerMultiTap(tapTimesRef.current, Date.now(), 5, 2500);
+    tapTimesRef.current = nextTimestamps;
+    if (triggered) {
+      onSecretDevelopTrigger();
+    }
+  };
 
   const footerSurfaceClass = hasWatermark
     ? 'border-slate-200/85 bg-white/90 text-slate-600'
@@ -19,7 +36,14 @@ export function Footer({ settings, hasWatermark = false }: FooterProps) {
     <footer className={`no-print relative z-10 mt-16 border-t py-6 ${footerSurfaceClass}`}>
       <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <span className="font-semibold text-slate-900">{settings.schoolName}</span>
+          <button
+            type="button"
+            data-testid="secret-develop-school-trigger"
+            onClick={handleSchoolNameClick}
+            className="cursor-default select-none border-0 bg-transparent p-0 text-left font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+          >
+            {settings.schoolName}
+          </button>
           <span aria-hidden="true">·</span>
           <span>
             {settings.departmentName} ({settings.className})

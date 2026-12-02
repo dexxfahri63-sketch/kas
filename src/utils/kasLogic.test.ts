@@ -23,6 +23,8 @@ import {
 } from './kasLogic';
 import { classifyLuminance, computeAverageLuminance } from './imageLuminance';
 import { formatFriendlyFirestoreError } from './firestoreErrors';
+import { DEFAULT_FAVICON_PATH, resolveFaviconHref } from './faviconSync';
+import { registerMultiTap } from './multiTapTrigger';
 import { parseUserAgentDetails } from './deviceDetector';
 import {
   buildGoogleMapsUrl,
@@ -592,3 +594,35 @@ test('weekly kas target filters paid/unpaid by active week and resets next week 
   assert.equal(summary0.weeklyReceivables, 7000); // 0 + 2000 + 5000
 });
 
+test('resolveFaviconHref prioritizes safe departmentLogoUrl and falls back to default favicon', () => {
+  assert.equal(resolveFaviconHref(undefined), DEFAULT_FAVICON_PATH);
+  assert.equal(resolveFaviconHref('   '), DEFAULT_FAVICON_PATH);
+  assert.equal(resolveFaviconHref('javascript:alert(1)'), DEFAULT_FAVICON_PATH);
+  assert.equal(
+    resolveFaviconHref('data:image/png;base64,iVBORw0KGgo='),
+    'data:image/png;base64,iVBORw0KGgo='
+  );
+  assert.equal(
+    resolveFaviconHref('https://example.com/logo-jurusan.png'),
+    'https://example.com/logo-jurusan.png'
+  );
+});
+
+test('registerMultiTap requires 5 rapid taps within window and resets after triggering', () => {
+  let taps: number[] = [];
+  for (let i = 1; i <= 4; i += 1) {
+    const res = registerMultiTap(taps, i * 200, 5, 2500);
+    assert.equal(res.triggered, false);
+    taps = res.nextTimestamps;
+  }
+  assert.equal(taps.length, 4);
+
+  const fifth = registerMultiTap(taps, 1000, 5, 2500);
+  assert.equal(fifth.triggered, true);
+  assert.equal(fifth.nextTimestamps.length, 0);
+
+  // Expired taps outside 2500ms window do not trigger on 5th tap
+  const expired = registerMultiTap([100, 200, 300, 400], 5000, 5, 2500);
+  assert.equal(expired.triggered, false);
+  assert.deepEqual(expired.nextTimestamps, [5000]);
+});
